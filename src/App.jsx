@@ -22,11 +22,20 @@ import AdminPanel from './pages/AdminPanel'
 import KidsEventDetailPage from './pages/KidsEventDetailPage'
 import AdultEventDetailPage from './pages/AdultEventDetailPage'
 import MyBookingsPage from './pages/MyBookingsPage'
+import ThankYouPage from './pages/ThankYouPage'
 import { API_BASE_URL, ADMIN_ROUTE_PATH } from './config/api'
 import { DEFAULT_PACKAGES } from './constants/packages'
+import { trackMetaPurchase } from './utils/metaPixel'
 
 export default function App() {
-  const [activeTicket, setActiveTicket] = useState(null)
+  const [activeTicket, setActiveTicket] = useState(() => {
+    try {
+      const cached = sessionStorage.getItem('last_booked_ticket') || localStorage.getItem('last_booked_ticket')
+      return cached ? JSON.parse(cached) : null
+    } catch {
+      return null
+    }
+  })
   const [autoDownloadTicket, setAutoDownloadTicket] = useState(false)
   const [isBookingOpen, setIsBookingOpen] = useState(false)
   const [selectedPackageKey, setSelectedPackageKey] = useState('adult')
@@ -92,6 +101,7 @@ export default function App() {
     if (full.includes('/event/kids')) return 'kids-event'
     if (full.includes('/event/adult')) return 'adult-event'
     if (full.includes('/my-bookings') || full.includes('/my-passes')) return 'my-bookings'
+    if (full.includes('/thank-you') || full.includes('#/thank-you')) return 'thank-you'
     return 'home'
   }
 
@@ -104,6 +114,7 @@ export default function App() {
       'adult-event': '/event/adult',
       admin: `/${ADMIN_ROUTE_PATH}`,
       'my-bookings': '/my-bookings',
+      'thank-you': '/thank-you',
     }
     const targetUrl = routeMap[target] || '/'
     try {
@@ -112,6 +123,7 @@ export default function App() {
       window.location.hash = targetUrl === '/' ? '' : `#${targetUrl}`
     }
     setCurrentRoute(target)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   // Smoothly scroll to any homepage section (Experience, FAQ, Contact, etc.) from any page
@@ -175,9 +187,12 @@ export default function App() {
     <div className="relative overflow-x-clip min-h-screen bg-neon-bg font-dm text-[#f8f5ff] selection:bg-neon-pink selection:text-black flex flex-col">
       {/* Main Persistent Navbar */}
       <Navbar
+        currentRoute={currentRoute}
         onOpenBooking={handleOpenBooking}
         onOpenMyPasses={() => navigateTo('my-bookings')}
         onNavigateHome={() => navigateTo('home')}
+        onNavigateToKids={() => navigateTo('kids-event')}
+        onNavigateToAdult={() => navigateTo('adult-event')}
         onNavigateToSection={handleNavigateToSection}
       />
 
@@ -208,6 +223,15 @@ export default function App() {
           />
         )}
 
+        {currentRoute === 'thank-you' && (
+          <ThankYouPage
+            ticket={activeTicket}
+            packages={packages}
+            onNavigateHome={() => navigateTo('home')}
+            onNavigateMyBookings={() => navigateTo('my-bookings')}
+          />
+        )}
+
         {currentRoute === 'home' && (
           <main id="top" className="relative z-10 flex-1">
             {/* Home Atmospheric Background Lighting */}
@@ -229,12 +253,12 @@ export default function App() {
               packages={packages}
               onNavigateToDetail={() => navigateTo('adult-event')}
             />
-            <VideoShowcase />
-            <VenueBanner />
             <TicketsSection
               packages={packages}
               onOpenBooking={handleOpenBooking}
             />
+            <VideoShowcase />
+            <VenueBanner />
             <CountdownSection />
             <ContactSection />
             <FAQSection />
@@ -254,7 +278,29 @@ export default function App() {
         }}
         selectedPackageKey={selectedPackageKey}
         initialCouponCode={initialCouponCode}
-        onTicketGenerated={(ticket) => setActiveTicket(ticket)}
+        onTicketGenerated={(ticket) => {
+          if (ticket) {
+            trackMetaPurchase({
+              value: ticket.amountPaid,
+              contentName: ticket.eventTitle || ticket.eventType,
+              ticketId: ticket.ticketId,
+              eventKey: ticket.eventType,
+              quantity: ticket.quantity || 1,
+            })
+            setActiveTicket(ticket)
+            try {
+              sessionStorage.setItem('last_booked_ticket', JSON.stringify(ticket))
+              localStorage.setItem('last_booked_ticket', JSON.stringify(ticket))
+            } catch {}
+            try {
+              window.history.pushState({}, '', '/thank-you')
+            } catch {
+              window.location.hash = '#/thank-you'
+            }
+            setCurrentRoute('thank-you')
+            window.scrollTo({ top: 0, behavior: 'smooth' })
+          }
+        }}
       />
 
       {/* Floating Live Offer Pill (Bottom-Left Corner) */}
@@ -265,9 +311,9 @@ export default function App() {
       {/* Floating WhatsApp Support CTA (Bottom-Right Corner) */}
       <WhatsAppCTA />
 
-      {/* Digital QR Ticket Modal for user upon booking */}
+      {/* Digital QR Ticket Modal for user upon booking / preview */}
       <TicketModal
-        isOpen={Boolean(activeTicket)}
+        isOpen={Boolean(activeTicket) && currentRoute !== 'thank-you'}
         ticket={activeTicket}
         autoDownload={autoDownloadTicket}
         onClose={() => {

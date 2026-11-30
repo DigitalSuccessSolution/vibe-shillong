@@ -1,35 +1,9 @@
-import { useState, useEffect } from 'react'
-import { ArrowRight, Camera, ChevronLeft, ChevronRight, Clock3, Glasses, Music2, Palette, Sparkles, Wine } from 'lucide-react'
+import { ArrowRight, Camera, Clock3, Glasses, Music2, Palette, Sparkles, Wine } from 'lucide-react'
 import { adultHighlights } from '../data/eventData'
-
-const tinaGallery = [
-  { src: '/images/tina/E76D84EF-50E0-41C7-B4AF-B009482CBAC0.png', label: 'Headliner Look' },
-  { src: '/images/tina/IMG_0841.JPG', label: 'Press Portrait' },
-  { src: '/images/tina/6087D83F-D009-4606-B5A5-A59A91308B6B.png', label: 'Neon Stage' },
-  { src: '/images/tina/BDD827D8-4D57-4476-BDC5-A4595A3E229E.png', label: 'Live Energy' },
-  { src: '/images/tina/8F45F607-7A6B-4481-B99A-8CA026FA00BF.png', label: 'Club Edition' },
-]
 
 export default function AdultSection({ packages = [], onNavigateToDetail }) {
   const adultPkg = (packages || []).find((p) => p.key === 'adult')
   const adultPrice = adultPkg ? adultPkg.price : 1499
-  const [activePhotoIdx, setActivePhotoIdx] = useState(0)
-
-  // Automatic slideshow transition every 3.5 seconds
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setActivePhotoIdx((prev) => (prev + 1) % tinaGallery.length)
-    }, 3500)
-    return () => clearInterval(timer)
-  }, [])
-
-  const nextPhoto = () => {
-    setActivePhotoIdx((prev) => (prev + 1) % tinaGallery.length)
-  }
-
-  const prevPhoto = () => {
-    setActivePhotoIdx((prev) => (prev - 1 + tinaGallery.length) % tinaGallery.length)
-  }
 
   const getAdultIcon = (label) => {
     switch (label) {
@@ -76,49 +50,22 @@ export default function AdultSection({ packages = [], onNavigateToDetail }) {
         <div className="absolute top-0 right-0 w-80 h-80 bg-neon-pink/15 rounded-full blur-[90px] pointer-events-none" />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center relative z-10">
-          {/* Left Column: Interactive Multi-Photo Gallery (No left dead space) */}
+          {/* Left Column: Single Headliner Portrait */}
           <div className="lg:col-span-4 xl:col-span-4 flex flex-col">
-            {/* Main Active Photo with Smooth Auto-Crossfade */}
-            <div className="relative aspect-[4/5] w-full max-w-sm rounded-2xl overflow-hidden border border-white/20 shadow-2xl bg-black">
-              {tinaGallery.map((photo, idx) => (
-                <img
-                  key={photo.label}
-                  src={photo.src}
-                  alt={`DJ Tina - ${photo.label}`}
-                  className={`absolute inset-0 w-full h-full object-cover object-top brightness-95 transition-opacity duration-700 ease-in-out ${
-                    activePhotoIdx === idx ? 'opacity-100 z-10' : 'opacity-0 z-0'
-                  }`}
-                  loading="lazy"
-                />
-              ))}
-
-              {/* Top Photo Counter */}
-              <div className="absolute top-2.5 right-2.5 z-20 px-2 py-0.5 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-[10px] font-mono font-bold text-white">
-                {activePhotoIdx + 1} / {tinaGallery.length}
-              </div>
-
-              {/* Prev / Next Quick Controls */}
-              <button
-                onClick={prevPhoto}
-                aria-label="Previous photo"
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/70 hover:bg-neon-pink hover:text-black text-white border border-white/20 flex items-center justify-center transition-all cursor-pointer z-20"
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <button
-                onClick={nextPhoto}
-                aria-label="Next photo"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/70 hover:bg-neon-pink hover:text-black text-white border border-white/20 flex items-center justify-center transition-all cursor-pointer z-20"
-              >
-                <ChevronRight size={16} />
-              </button>
+            <div className="relative aspect-[4/5] w-full max-w-sm rounded-2xl overflow-hidden border border-white/20 shadow-2xl bg-black group">
+              <img
+                src="/images/tina/tina.jpeg"
+                alt="DJ Tina - Celebrity Headliner"
+                className="w-full h-full object-cover object-top brightness-95 group-hover:scale-105 transition-transform duration-500"
+                loading="lazy"
+              />
 
               {/* Bottom Tag */}
               <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent flex items-end p-3.5 pointer-events-none z-20">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-neon-pink animate-ping" />
                   <span className="text-[11px] font-bold uppercase tracking-wider text-white">
-                    {tinaGallery[activePhotoIdx].label}
+                    Celebrity Headliner
                   </span>
                 </div>
               </div>

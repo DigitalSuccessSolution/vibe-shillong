@@ -1,17 +1,29 @@
-import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
+import { useEffect, useState, useRef } from 'react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Sparkles,
+  Calendar,
+  Clock,
+  MapPin,
+} from 'lucide-react'
 import { adultHighlights } from '../data/eventData'
+import VideoShowcase from '../components/VideoShowcase'
 
-const tinaGallery = [
-  { src: '/images/tina/E76D84EF-50E0-41C7-B4AF-B009482CBAC0.png', label: 'Headliner Look' },
-  { src: '/images/tina/IMG_0841.JPG', label: 'Press Portrait' },
-  { src: '/images/tina/6087D83F-D009-4606-B5A5-A59A91308B6B.png', label: 'Neon Stage' },
-  { src: '/images/tina/BDD827D8-4D57-4476-BDC5-A4595A3E229E.png', label: 'Live Energy' },
-  { src: '/images/tina/8F45F607-7A6B-4481-B99A-8CA026FA00BF.png', label: 'Club Edition' },
+const adultHeroImages = [
+  { src: '/images/tina/adult-hero.png', alt: 'Adult Neon Nights Club Rave & Stage' },
+  { src: '/images/tina/Neon Nightclub Dancefloor Spectacle.png', alt: 'Adult Neon Nights Club Rave' },
+  { src: '/images/tina/UV Neon Dance Floor Celebration.png', alt: 'High Energy UV Dance Floor' },
+  { src: '/images/tina/Neon Runway Fashion Show.png', alt: 'Blacklight Neon Runway Fashion Show' },
+  { src: '/images/tina/Neon Photo Booth Celebration.png', alt: 'Neon Glow Photo Booth & Crowd' },
 ]
 
 export default function AdultEventDetailPage({ packages = [], onOpenBooking, onNavigateHome }) {
-  const [activePhotoIdx, setActivePhotoIdx] = useState(0)
+  const [currentSlide, setCurrentSlide] = useState(0)
+  const touchStartX = useRef(null)
+
   const adultPkg = (packages || []).find((p) => p.key === 'adult')
   const vipPkg = (packages || []).find((p) => p.key === 'vip')
   const adultPrice = adultPkg ? adultPkg.price : 1499
@@ -21,23 +33,101 @@ export default function AdultEventDetailPage({ packages = [], onOpenBooking, onN
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
 
+  const nextSlide = () => setCurrentSlide((prev) => (prev + 1) % adultHeroImages.length)
+  const prevSlide = () => setCurrentSlide((prev) => (prev - 1 + adultHeroImages.length) % adultHeroImages.length)
+
+  const handleTouchStart = (e) => {
+    touchStartX.current = e.touches[0].clientX
+  }
+
+  const handleTouchEnd = (e) => {
+    if (touchStartX.current === null) return
+    const touchEndX = e.changedTouches[0].clientX
+    const diff = touchStartX.current - touchEndX
+    if (diff > 50) nextSlide()
+    if (diff < -50) prevSlide()
+    touchStartX.current = null
+  }
+
   return (
     <div className="w-full font-dm text-[#f8f5ff] selection:bg-neon-pink selection:text-black">
       {/* Main Content */}
-      <main className="max-w-6xl mx-auto px-6 py-6 sm:py-10 pb-20 sm:pb-14 space-y-10">
-        {/* Breadcrumb Navigation */}
-        <div className="pb-2">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-8 pb-20 sm:pb-14 space-y-8">
+        {/* ========================================================= */}
+        {/* HERO CAROUSEL: Clickable Card Anywhere + Book Pass Button Only */}
+        {/* ========================================================= */}
+        <section
+          onClick={() => onOpenBooking('adult')}
+          className="group relative w-full aspect-[2/1] rounded-2xl sm:rounded-3xl overflow-hidden border border-white/10 bg-[#07040e] cursor-pointer shadow-2xl"
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+        >
+          {/* Images with clean fade transition */}
+          {adultHeroImages.map((img, idx) => {
+            const isActive = idx === currentSlide
+            return (
+              <div
+                key={idx}
+                className={`absolute inset-0 transition-opacity duration-700 ease-out ${
+                  isActive ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none z-0'
+                }`}
+              >
+                <img
+                  src={img.src}
+                  alt={img.alt}
+                  className="w-full h-full object-cover object-center group-hover:scale-[1.02] transition-transform duration-500"
+                />
+              </div>
+            )
+          })}
+
+          {/* Carousel Arrow Controls (Always Visible on Mobile & Desktop) */}
           <button
             type="button"
-            onClick={onNavigateHome}
-            className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-white/70 hover:text-white transition-colors cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation()
+              prevSlide()
+            }}
+            aria-label="Previous slide"
+            className="flex absolute left-1.5 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-7 h-7 sm:w-10 sm:h-10 rounded-full bg-black/60 hover:bg-black/90 active:scale-90 text-white backdrop-blur-sm border border-white/20 items-center justify-center transition-all cursor-pointer shadow-lg"
           >
-            <ArrowLeft size={16} />
-            <span>Back to Festival Landing</span>
+            <ChevronLeft size={14} className="sm:hidden" />
+            <ChevronLeft size={18} className="hidden sm:block" />
           </button>
-        </div>
-        {/* Main Title & Overview (Flat, Minimal) */}
-        <div className="space-y-4">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              nextSlide()
+            }}
+            aria-label="Next slide"
+            className="flex absolute right-1.5 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-7 h-7 sm:w-10 sm:h-10 rounded-full bg-black/60 hover:bg-black/90 active:scale-90 text-white backdrop-blur-sm border border-white/20 items-center justify-center transition-all cursor-pointer shadow-lg"
+          >
+            <ChevronRight size={14} className="sm:hidden" />
+            <ChevronRight size={18} className="hidden sm:block" />
+          </button>
+
+          {/* Bottom Bar: Clean Sleek Booking CTA (Shown on photo slides where there is no pre-rendered graphic button) */}
+          {currentSlide > 0 && (
+            <div className="absolute bottom-2.5 sm:bottom-6 left-3 sm:left-8 z-20 flex items-center">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onOpenBooking('adult')
+                }}
+                className="h-8 xs:h-9 sm:h-12 px-3.5 xs:px-4 sm:px-7 rounded-lg sm:rounded-xl bg-neon-pink hover:bg-neon-pink/90 text-[#080612] font-space font-extrabold text-[10px] xs:text-[11px] sm:text-sm uppercase tracking-wider transition-all cursor-pointer inline-flex items-center justify-center active:scale-95 shadow-[0_0_20px_rgba(255,53,196,0.4)] border border-neon-pink/40"
+              >
+                Book Pass Now
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* ========================================================= */}
+        {/* MAIN TITLE & OVERVIEW CONTENT (POSITIONED NEATLY BELOW HERO) */}
+        {/* ========================================================= */}
+        <div className="space-y-4 pt-2">
           <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
             <span className="px-2.5 py-1 rounded bg-neon-pink/15 text-neon-pink font-bold uppercase">
               Strictly 18+
@@ -49,7 +139,7 @@ export default function AdultEventDetailPage({ packages = [], onOpenBooking, onN
             <span className="text-white/60">F Lounge by FTV, Shillong</span>
           </div>
 
-          <h1 className="font-bold font-space text-4xl sm:text-6xl text-white tracking-tight">
+          <h1 className="font-bold font-space text-3xl sm:text-5xl text-white tracking-tight">
             ADULT <span className="gradient-text">NEON NIGHTS</span><span className="text-neon-pink">.</span>
           </h1>
 
@@ -58,55 +148,55 @@ export default function AdultEventDetailPage({ packages = [], onOpenBooking, onN
           </p>
         </div>
 
-        {/* Headliner Spotlight: DJ Tina (Clean, Minimal, No Clutter) */}
-        <div className="p-6 sm:p-8 rounded-xl bg-white/[0.02] border border-white/10">
+        {/* Quick Booking CTA Bar (Right Below Title & Overview) */}
+        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-neon-pink/15 via-[#140b22] to-transparent border border-neon-pink/30 shadow-[0_0_25px_rgba(255,53,196,0.12)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span className="w-2.5 h-2.5 rounded-full bg-neon-pink animate-ping shrink-0" />
+            <div>
+              <div className="text-xs font-mono font-bold text-neon-pink uppercase tracking-wider">
+                Limited Passes Available • Instant E-Pass
+              </div>
+              <div className="text-lg sm:text-xl font-bold font-space text-white">
+                Adult Nightclub Entry: ₹{adultPrice.toLocaleString('en-IN')}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 w-full sm:w-auto">
+            <button
+              onClick={() => onOpenBooking('adult')}
+              className="flex-1 sm:flex-none px-6 py-3 rounded-xl bg-neon-pink hover:bg-neon-pink/90 text-[#080612] font-space font-extrabold text-xs sm:text-sm uppercase tracking-wider transition-all cursor-pointer shadow-[0_0_20px_rgba(255,53,196,0.35)] active:scale-95 text-center"
+            >
+              Book Pass Now
+            </button>
+            <button
+              onClick={() => onOpenBooking('vip')}
+              className="px-5 py-3 rounded-xl bg-white/5 hover:bg-white/10 text-neon-lime border border-neon-lime/30 font-space font-bold text-xs uppercase tracking-wider transition-all cursor-pointer text-center"
+            >
+              VIP Table
+            </button>
+          </div>
+        </div>
+
+        {/* Headliner Spotlight: DJ Tina (Single Headliner Portrait) */}
+        <div id="adult-lineup" className="p-6 sm:p-8 rounded-xl bg-white/[0.02] border border-white/10">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-            {/* Gallery Left */}
+            {/* Single Photo Left */}
             <div className="md:col-span-4">
-              <div className="relative aspect-[4/5] rounded-xl overflow-hidden border border-white/10 bg-black">
+              <div className="relative aspect-[4/5] rounded-xl overflow-hidden border border-white/10 bg-black group shadow-xl">
                 <img
-                  src={tinaGallery[activePhotoIdx].src}
-                  alt={tinaGallery[activePhotoIdx].label}
-                  className="w-full h-full object-cover"
+                  src="/images/tina/tina.jpeg"
+                  alt="DJ Tina - Celebrity Headliner"
+                  className="w-full h-full object-cover object-top brightness-95 group-hover:scale-105 transition-transform duration-500"
+                  loading="lazy"
                 />
-                <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-black/80 to-transparent flex items-center justify-between">
-                  <span className="text-xs font-mono text-neon-pink font-bold">
-                    {tinaGallery[activePhotoIdx].label}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() =>
-                        setActivePhotoIdx(
-                          (prev) => (prev - 1 + tinaGallery.length) % tinaGallery.length
-                        )
-                      }
-                      className="p-1 rounded-full bg-black/60 hover:bg-white/20 text-white cursor-pointer"
-                    >
-                      <ChevronLeft size={14} />
-                    </button>
-                    <button
-                      onClick={() =>
-                        setActivePhotoIdx((prev) => (prev + 1) % tinaGallery.length)
-                      }
-                      className="p-1 rounded-full bg-black/60 hover:bg-white/20 text-white cursor-pointer"
-                    >
-                      <ChevronRight size={14} />
-                    </button>
+                <div className="absolute inset-x-0 bottom-0 p-3.5 bg-gradient-to-t from-black/85 via-black/40 to-transparent flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-neon-pink animate-ping" />
+                    <span className="text-xs font-mono text-neon-pink font-bold uppercase tracking-wider">
+                      Celebrity Headliner
+                    </span>
                   </div>
                 </div>
-              </div>
-
-              {/* Minimal Dots */}
-              <div className="flex items-center justify-center gap-1.5 mt-2">
-                {tinaGallery.map((_, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => setActivePhotoIdx(idx)}
-                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                      activePhotoIdx === idx ? 'w-5 bg-neon-pink' : 'w-1.5 bg-white/30'
-                    }`}
-                  />
-                ))}
               </div>
             </div>
 
@@ -127,6 +217,14 @@ export default function AdultEventDetailPage({ packages = [], onOpenBooking, onN
                 <span>Genre: Commercial EDM & Bollywood</span>
                 <span>•</span>
                 <span>Production: Lasers & Confetti</span>
+              </div>
+              <div className="pt-2">
+                <button
+                  onClick={() => onOpenBooking('adult')}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-neon-pink/20 hover:bg-neon-pink text-neon-pink hover:text-[#080612] border border-neon-pink/40 text-xs font-bold font-space uppercase tracking-wider transition-all cursor-pointer"
+                >
+                  Book Pass for DJ Tina Live
+                </button>
               </div>
             </div>
           </div>
@@ -156,6 +254,20 @@ export default function AdultEventDetailPage({ packages = [], onOpenBooking, onN
               </div>
             ))}
           </div>
+        </div>
+
+        {/* Mid-Page Festival Hype Banner */}
+        <div className="p-6 rounded-2xl bg-gradient-to-r from-[#180824] to-[#07040e] border border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="text-center sm:text-left">
+            <h3 className="font-bold font-space text-lg text-white">Ready for Shillong's Biggest Ultraviolet Night?</h3>
+            <p className="text-xs text-white/60 mt-1">Live DJ Sets • UV Blacklight Lasers • Glow Face Paint • Signature Drinks</p>
+          </div>
+          <button
+            onClick={() => onOpenBooking('adult')}
+            className="w-full sm:w-auto px-7 py-3 rounded-xl bg-neon-pink text-[#080612] font-space font-extrabold text-xs uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all shadow-[0_0_20px_rgba(255,53,196,0.3)] cursor-pointer shrink-0"
+          >
+            Get Tickets Now
+          </button>
         </div>
 
         {/* Essential Guidelines (Simple Flat Row, No Icon Spam) */}
@@ -217,6 +329,11 @@ export default function AdultEventDetailPage({ packages = [], onOpenBooking, onN
         </div>
       </main>
 
+      {/* Festival Party Reels Showcase */}
+      <div className="w-full">
+        <VideoShowcase />
+      </div>
+
       {/* Mobile Sticky Booking Bar */}
       <aside aria-label="Mobile booking action" className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#07040e]/95 backdrop-blur-xl border-t border-white/10 px-5 py-3 flex items-center justify-between shadow-[0_-8px_30px_rgba(0,0,0,0.8)]">
         <div>
@@ -225,9 +342,9 @@ export default function AdultEventDetailPage({ packages = [], onOpenBooking, onN
         </div>
         <button
           onClick={() => onOpenBooking('adult')}
-          className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-neon-pink text-[#080612] text-xs font-bold hover:opacity-90 active:scale-95 transition-all shadow-[0_0_15px_rgba(255,53,196,0.3)] cursor-pointer"
+          className="inline-flex items-center justify-center px-6 py-2.5 rounded-lg bg-neon-pink text-[#080612] text-xs font-bold hover:opacity-90 active:scale-95 transition-all shadow-[0_0_15px_rgba(255,53,196,0.3)] cursor-pointer"
         >
-          Book Pass <ArrowRight size={14} />
+          Book Pass
         </button>
       </aside>
     </div>

@@ -3,6 +3,7 @@ import { X, Check, Lock, Minus, Plus, ShieldCheck, Sparkles, AlertCircle, Tag, T
 import { API_BASE_URL } from '../config/api'
 import { DEFAULT_PACKAGES } from '../constants/packages'
 import { useAuth, GoogleIcon } from '../context/AuthContext'
+import { trackMetaInitiateCheckout, trackMetaPurchase } from '../utils/metaPixel'
 
 export function RazorpayBadge({ className = '' }) {
   return (
@@ -228,14 +229,7 @@ export default function BookingDrawer({
       return
     }
 
-    // 2. Google Verification Check
-    if (!user || !user.email) {
-      setErrorMessage('Please sign in with Google to verify your email address.')
-      setLoading(false)
-      return
-    }
-
-    // 3. Mobile Number Check
+    // 2. Mobile Number Check
     const cleanPhone = (formData.phone || '').replace(/\D/g, '')
     if (!cleanPhone || cleanPhone.length !== 10) {
       setErrorMessage('Please enter a valid 10-digit mobile number.')
@@ -243,8 +237,17 @@ export default function BookingDrawer({
       return
     }
 
-    const verifiedEmail = user.email.toLowerCase().trim()
-    const verifiedName = formData.name.trim() || user.name || 'Festival Guest'
+    // 3. Email Check (from Google login if logged in, otherwise direct email input)
+    const rawEmail = (user?.email || formData.email || '').trim().toLowerCase()
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!rawEmail || !emailRegex.test(rawEmail)) {
+      setErrorMessage('Please enter a valid email address to receive your official E-Pass.')
+      setLoading(false)
+      return
+    }
+
+    const verifiedEmail = rawEmail
+    const verifiedName = formData.name.trim() || user?.name || 'Festival Guest'
     const fullPhone = `+91 ${cleanPhone}`
 
     try {
@@ -269,6 +272,14 @@ export default function BookingDrawer({
         setLoading(false)
         return
       }
+
+      // Track Meta Pixel InitiateCheckout Event
+      trackMetaInitiateCheckout({
+        value: finalPayable,
+        contentName: selectedPkg?.title || formData.event,
+        eventKey: formData.event,
+        quantity: quantity,
+      })
 
       // If in sandbox mode (sample/test credentials), simulate successful test checkout & verify
       if (orderData.sandbox) {
@@ -297,15 +308,13 @@ export default function BookingDrawer({
 
             if (verifyData.success && verifyData.ticket) {
               // Trigger Meta Pixel Purchase Event
-              if (typeof window !== 'undefined' && window.fbq) {
-                window.fbq('track', 'Purchase', {
-                  value: finalPayable,
-                  currency: 'INR',
-                  content_name: selectedPkg?.title || formData.event,
-                  content_type: 'event_ticket',
-                  num_items: quantity,
-                })
-              }
+              trackMetaPurchase({
+                value: finalPayable,
+                contentName: selectedPkg?.title || formData.event,
+                ticketId: verifyData.ticket.ticketId,
+                eventKey: formData.event,
+                quantity: quantity,
+              })
               onClose()
               if (onTicketGenerated) onTicketGenerated(verifyData.ticket)
             } else {
@@ -367,15 +376,13 @@ export default function BookingDrawer({
 
             if (verifyData.success && verifyData.ticket) {
               // Trigger Meta Pixel Purchase Event
-              if (typeof window !== 'undefined' && window.fbq) {
-                window.fbq('track', 'Purchase', {
-                  value: finalPayable,
-                  currency: 'INR',
-                  content_name: selectedPkg?.title || formData.event,
-                  content_type: 'event_ticket',
-                  num_items: quantity,
-                })
-              }
+              trackMetaPurchase({
+                value: finalPayable,
+                contentName: selectedPkg?.title || formData.event,
+                ticketId: verifyData.ticket.ticketId,
+                eventKey: formData.event,
+                quantity: quantity,
+              })
               onClose()
               if (onTicketGenerated) onTicketGenerated(verifyData.ticket)
             } else {
@@ -642,7 +649,18 @@ export default function BookingDrawer({
                       </button>
                     </div>
                   ) : (
-                    <span className="text-[10px] text-rose-400 font-medium">Google Required</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMessage('')
+                        loginWithGoogle()
+                      }}
+                      className="inline-flex items-center gap-1 text-[10px] text-neon-cyan hover:underline cursor-pointer"
+                      title="Quick autofill with Google"
+                    >
+                      <GoogleIcon size={11} className="shrink-0" />
+                      <span>Autofill with Google</span>
+                    </button>
                   )}
                 </div>
 
@@ -660,22 +678,23 @@ export default function BookingDrawer({
                     </div>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMessage('')
-                      loginWithGoogle()
+                  <input
+                    required
+                    type="email"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck="false"
+                    placeholder="name@gmail.com"
+                    value={formData.email}
+                    onChange={(e) => {
+                      setFormData({ ...formData, email: e.target.value.toLowerCase().trim() })
+                      if (errorMessage) setErrorMessage('')
                     }}
-                    className="w-full h-12 px-3 rounded-xl border border-white/20 bg-white/[0.05] hover:bg-white/[0.09] active:scale-[0.99] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
-                  >
-                    <GoogleIcon size={16} className="shrink-0" />
-                    <span className="truncate">Sign in with Google to Verify</span>
-                  </button>
+                    className="w-full h-12 px-4 rounded-xl bg-white/[0.04] border border-white/15 text-white text-sm focus:outline-none focus:border-neon-pink focus:bg-white/[0.07] transition-all"
+                  />
                 )}
                 <span className="text-[10px] text-white/40 block mt-1 leading-tight">
-                  {user
-                    ? 'Verified via Google'
-                    : 'Your E-Pass will be delivered to this verified email'}
+                  Your official E-Pass & QR code will be delivered to this email
                 </span>
               </div>
             </div>
@@ -852,22 +871,21 @@ export default function BookingDrawer({
               )}
             </button>
 
-            {/* Secured by Razorpay */}
-            <div className="flex items-center justify-center gap-1.5 pt-0.5 text-xs text-white/50 select-none">
-              <span>Secured by</span>
-              <span className="inline-flex items-center gap-1">
-                <svg
-                  role="img"
-                  viewBox="0 0 24 24"
-                  className="w-3.5 h-3.5 fill-[#0C83EB] shrink-0"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path d="M22.436 0l-11.91 7.773-1.174 4.276 6.625-4.297L11.65 24h4.391l6.395-24zM14.26 10.098L3.389 17.166 1.564 24h9.008l3.688-13.902Z" />
-                </svg>
-                <span className="font-sans font-semibold tracking-tight text-xs text-white/90">
-                  Razorpay
-                </span>
-              </span>
+            {/* Secured by Razorpay & Instant UPI */}
+            <div className="flex flex-col items-center justify-center gap-1 pt-1 text-[11px] text-white/50 select-none text-center">
+              <div className="flex items-center gap-1.5 text-white/70">
+                <ShieldCheck size={13} className="text-emerald-400 shrink-0" />
+                <span>Instant E-Pass with QR Code on Screen & Email</span>
+              </div>
+              <div className="flex items-center gap-2 text-white/40 text-[10px]">
+                <span>UPI (GPay / PhonePe / Paytm)</span>
+                <span>•</span>
+                <span>Cards</span>
+                <span>•</span>
+                <span>NetBanking</span>
+                <span>•</span>
+                <span className="text-white/70 font-semibold">Secured by Razorpay</span>
+              </div>
             </div>
           </div>
         </form>

@@ -3,9 +3,12 @@ import { ArrowRight, Menu, X, Ticket, LogOut, ChevronDown } from 'lucide-react'
 import { useAuth, GoogleIcon } from '../context/AuthContext'
 
 export default function Navbar({
+  currentRoute,
   onOpenBooking,
   onOpenMyPasses,
   onNavigateHome,
+  onNavigateToKids,
+  onNavigateToAdult,
   onNavigateToSection,
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -49,12 +52,12 @@ export default function Navbar({
   }, [])
 
   const navItems = [
-    { label: 'Experience', id: 'experience' },
-    { label: 'Kids Carnival', id: 'kids' },
-    { label: 'Adult Nights', id: 'adult' },
-    { label: 'Tickets', id: 'tickets' },
-    { label: 'Contact Us', id: 'contact' },
-    { label: 'FAQ', id: 'faq' },
+    { label: 'Experience', id: 'experience', href: '/#experience' },
+    { label: 'Kids Carnival', id: 'kids', href: '/event/kids' },
+    { label: 'Adult Nights', id: 'adult', href: '/event/adult' },
+    { label: 'Tickets', id: 'tickets', href: '/#tickets' },
+    { label: 'Contact Us', id: 'contact', href: '/#contact' },
+    { label: 'FAQ', id: 'faq', href: '/#faq' },
   ]
 
   const closeMenu = () => setMenuOpen(false)
@@ -62,6 +65,27 @@ export default function Navbar({
   const handleNavClick = (e, item) => {
     e.preventDefault()
     closeMenu()
+
+    if (item.id === 'kids') {
+      if (onNavigateToKids) {
+        onNavigateToKids()
+      } else {
+        window.history.pushState({}, '', '/event/kids')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      }
+      return
+    }
+
+    if (item.id === 'adult') {
+      if (onNavigateToAdult) {
+        onNavigateToAdult()
+      } else {
+        window.history.pushState({}, '', '/event/adult')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      }
+      return
+    }
+
     if (onNavigateToSection) {
       onNavigateToSection(item.id)
     } else {
@@ -136,16 +160,27 @@ export default function Navbar({
 
             {/* Desktop Navigation */}
             <nav className="hidden md:flex items-center gap-7">
-              {navItems.map((item) => (
-                <a
-                  key={item.label}
-                  href={`/#${item.id}`}
-                  onClick={(e) => handleNavClick(e, item)}
-                  className="text-[13px] text-neon-muted hover:text-white transition-colors duration-200 cursor-pointer"
-                >
-                  {item.label}
-                </a>
-              ))}
+              {navItems.map((item) => {
+                const isActive =
+                  (item.id === 'kids' && currentRoute === 'kids-event') ||
+                  (item.id === 'adult' && currentRoute === 'adult-event')
+                return (
+                  <a
+                    key={item.label}
+                    href={item.href || `/#${item.id}`}
+                    onClick={(e) => handleNavClick(e, item)}
+                    className={`text-[13px] transition-colors duration-200 cursor-pointer ${
+                      isActive
+                        ? item.id === 'kids'
+                          ? 'text-neon-cyan font-bold drop-shadow-[0_0_8px_rgba(53,234,255,0.6)]'
+                          : 'text-neon-pink font-bold drop-shadow-[0_0_8px_rgba(255,53,196,0.6)]'
+                        : 'text-neon-muted hover:text-white'
+                    }`}
+                  >
+                    {item.label}
+                  </a>
+                )
+              })}
             </nav>
 
             {/* Right CTA & Mobile Toggle */}
@@ -315,16 +350,30 @@ export default function Navbar({
                 )}
               </div>
 
-              {navItems.map((item) => (
-                <a
-                  key={item.label}
-                  href={`/#${item.id}`}
-                  onClick={(e) => handleNavClick(e, item)}
-                  className="text-base text-neon-muted hover:text-white py-1 transition-colors cursor-pointer"
-                >
-                  {item.label}
-                </a>
-              ))}
+              {navItems.map((item) => {
+                const isActive =
+                  (item.id === 'kids' && currentRoute === 'kids-event') ||
+                  (item.id === 'adult' && currentRoute === 'adult-event')
+                return (
+                  <a
+                    key={item.label}
+                    href={item.href || `/#${item.id}`}
+                    onClick={(e) => handleNavClick(e, item)}
+                    className={`text-base py-1.5 transition-colors cursor-pointer flex items-center justify-between ${
+                      isActive
+                        ? item.id === 'kids'
+                          ? 'text-neon-cyan font-bold'
+                          : 'text-neon-pink font-bold'
+                        : 'text-neon-muted hover:text-white'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {isActive && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                    )}
+                  </a>
+                )
+              })}
             </div>
           )}
         </div>

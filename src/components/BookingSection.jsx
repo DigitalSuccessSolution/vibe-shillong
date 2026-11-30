@@ -3,6 +3,7 @@ import { ArrowRight, CalendarDays, Check, ChevronDown, MapPin, Phone, QrCode, Ta
 import { API_BASE_URL } from '../config/api'
 import { DEFAULT_PACKAGES } from '../constants/packages'
 import { RazorpayBadge } from './BookingDrawer'
+import { trackMetaInitiateCheckout, trackMetaPurchase } from '../utils/metaPixel'
 
 export default function BookingSection({ onTicketGenerated }) {
   const [loading, setLoading] = useState(false)
@@ -157,9 +158,9 @@ export default function BookingSection({ onTicketGenerated }) {
         body: JSON.stringify({
           amount: totalAmount,
           eventType: eventKey,
-          customerName: formData.name,
-          customerEmail: formData.email,
-          customerPhone: formData.phone,
+          customerName: formData.name.trim(),
+          customerEmail: (formData.email || '').trim().toLowerCase(),
+          customerPhone: formData.phone.trim(),
           quantity: formData.quantity,
           couponCode: appliedCoupon?.code || '',
         }),
@@ -171,6 +172,14 @@ export default function BookingSection({ onTicketGenerated }) {
         setLoading(false)
         return
       }
+
+      // Track Meta Pixel InitiateCheckout Event
+      trackMetaInitiateCheckout({
+        value: finalPayable,
+        contentName: selectedPkg?.title || eventKey,
+        eventKey: eventKey,
+        quantity: formData.quantity,
+      })
 
       if (!window.Razorpay) {
         setErrorMessage('Razorpay payment gateway failed to load. Please check your internet connection.')
@@ -204,9 +213,9 @@ export default function BookingSection({ onTicketGenerated }) {
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
-                customerName: formData.name,
-                customerPhone: formData.phone,
-                customerEmail: formData.email,
+                customerName: formData.name.trim(),
+                customerPhone: formData.phone.trim(),
+                customerEmail: (formData.email || '').trim().toLowerCase(),
                 eventType: eventKey,
                 quantity: formData.quantity,
                 amountPaid: finalPayable,
@@ -218,15 +227,13 @@ export default function BookingSection({ onTicketGenerated }) {
             const verifyData = await verifyRes.json()
 
             if (verifyData.success && verifyData.ticket) {
-              if (typeof window !== 'undefined' && window.fbq) {
-                window.fbq('track', 'Purchase', {
-                  value: finalPayable,
-                  currency: 'INR',
-                  content_name: selectedPkg?.title || eventKey,
-                  content_type: 'event_ticket',
-                  num_items: formData.quantity,
-                })
-              }
+              trackMetaPurchase({
+                value: finalPayable,
+                contentName: selectedPkg?.title || eventKey,
+                ticketId: verifyData.ticket.ticketId,
+                eventKey: eventKey,
+                quantity: formData.quantity,
+              })
               if (onTicketGenerated) onTicketGenerated(verifyData.ticket)
             } else {
               setErrorMessage(verifyData.message || 'Payment verification failed.')
