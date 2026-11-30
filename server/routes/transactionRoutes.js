@@ -19,43 +19,11 @@ router.use((req, res, next) => {
 })
 
 /**
- * 1. List All Transactions (With automatic legacy ticket sync)
+ * 1. List All Transactions (VYBE Shillong Events)
  * GET /api/transactions
  */
 router.get('/', async (req, res) => {
   try {
-    // Check if any legacy tickets exist without a transaction record
-    const tickets = await Ticket.find().lean()
-    if (tickets.length > 0) {
-      for (const t of tickets) {
-        const txId = t.paymentId && t.paymentId !== 'OFFLINE_OR_MANUAL' ? t.paymentId : `TX_${t.ticketId}`
-        const exists = await Transaction.findOne({ transactionId: txId })
-        if (!exists) {
-          const rawMode = t.paymentMode || 'UPI'
-          const cleanMode = rawMode.toLowerCase().includes('razorpay') ? 'UPI' : rawMode
-
-          await Transaction.create({
-            transactionId: txId,
-            orderId: t.orderId || '',
-            ticketId: t.ticketId,
-            ticketRef: t._id,
-            customerName: t.customerName,
-            customerPhone: t.customerPhone,
-            customerEmail: t.customerEmail,
-            eventType: t.eventType,
-            quantity: t.quantity || 1,
-            amount: t.amountPaid || 0,
-            currency: 'INR',
-            paymentGateway: t.paymentMode?.includes('Counter') ? 'Counter' : 'Razorpay',
-            paymentMode: cleanMode,
-            status: t.status === 'CANCELLED' ? 'REFUNDED' : 'SUCCESS',
-            createdAt: t.createdAt,
-            updatedAt: t.updatedAt,
-          }).catch((err) => console.warn('[Transaction auto-sync warning]:', err.message))
-        }
-      }
-    }
-
     const limit = parseInt(req.query.limit) || 1000
     // Multi-site filter: Only retrieve transactions belonging to VYBE Shillong
     const websiteFilter = {

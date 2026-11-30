@@ -444,58 +444,26 @@ router.post('/create-order', async (req, res) => {
       },
     }
 
-    const keyId = process.env.RAZORPAY_KEY_ID || 'rzp_test_sample'
-    const keySecret = process.env.RAZORPAY_KEY_SECRET || 'sample_secret'
+    const keyId = process.env.RAZORPAY_KEY_ID
+    const keySecret = process.env.RAZORPAY_KEY_SECRET
 
-    // Check if test sandbox placeholder keys are in use
-    const isSandboxKey =
-      !keyId ||
-      keyId === 'rzp_test_sample' ||
-      keyId.includes('sample') ||
-      keyId.includes('YOUR_KEY')
-
-    if (isSandboxKey) {
-      return res.json({
-        success: true,
-        sandbox: true,
-        orderId: `order_test_${Date.now()}`,
-        amount: options.amount,
-        currency: 'INR',
-        keyId,
-        message: 'Sandbox test mode enabled',
+    if (!keyId || !keySecret || keyId === 'rzp_test_sample' || keySecret === 'sample_secret') {
+      return res.status(500).json({
+        success: false,
+        message: 'Razorpay payment gateway credentials are not configured in server/.env',
       })
     }
 
-    try {
-      const rzp = new Razorpay({ key_id: keyId, key_secret: keySecret })
-      const order = await rzp.orders.create(options)
-      return res.json({
-        success: true,
-        sandbox: false,
-        orderId: order.id,
-        amount: order.amount,
-        currency: order.currency,
-        keyId,
-      })
-    } catch (rzpErr) {
-      // If Razorpay API rejects credentials (Authentication failed / 401), fallback smoothly to sandbox
-      if (
-        rzpErr.error?.description?.includes('Authentication failed') ||
-        rzpErr.statusCode === 401
-      ) {
-        console.warn('[Razorpay] Live key auth failed, activating test sandbox mode')
-        return res.json({
-          success: true,
-          sandbox: true,
-          orderId: `order_test_${Date.now()}`,
-          amount: options.amount,
-          currency: 'INR',
-          keyId,
-          message: 'Test sandbox active',
-        })
-      }
-      throw rzpErr
-    }
+    const rzp = new Razorpay({ key_id: keyId, key_secret: keySecret })
+    const order = await rzp.orders.create(options)
+
+    return res.json({
+      success: true,
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      keyId,
+    })
   } catch (error) {
     console.error('Razorpay Order Error:', error)
     return res.status(500).json({
@@ -542,49 +510,44 @@ router.post('/verify-payment', async (req, res) => {
 
     const key_secret = process.env.RAZORPAY_KEY_SECRET
 
-    // Allow sandbox simulated signature when in test sandbox mode
-    const isSandboxPayment =
-      razorpay_payment_id.startsWith('pay_test_') ||
-      razorpay_signature === 'sandbox_verified' ||
-      !key_secret ||
-      key_secret === 'sample_secret'
+    if (!key_secret || key_secret === 'sample_secret') {
+      return res.status(500).json({
+        success: false,
+        message: 'Payment verification secret is not configured on the server.',
+      })
+    }
 
-    if (!isSandboxPayment) {
-      // Strict HMAC SHA256 Signature Verification
-      const expectedSignature = crypto
-        .createHmac('sha256', key_secret)
-        .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-        .digest('hex')
+    // Strict HMAC SHA256 Signature Verification as per Razorpay documentation
+    const expectedSignature = crypto
+      .createHmac('sha256', key_secret)
+      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+      .digest('hex')
 
-      if (expectedSignature !== razorpay_signature) {
-        return res.status(400).json({
-          success: false,
-          message: 'Payment verification failed: Invalid transaction signature.',
-        })
-      }
+    if (expectedSignature !== razorpay_signature) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment verification failed: Invalid transaction signature.',
+      })
     }
 
     // Resolve accurate payment mode and authentic amount from Razorpay
     let resolvedPaymentMode = 'UPI'
     let resolvedAmountPaid = Number(amountPaid) || 0
-    if (!isSandboxPayment && key_secret) {
-      try {
-        const rzp = new Razorpay({
-          key_id: process.env.RAZORPAY_KEY_ID,
-          key_secret: process.env.RAZORPAY_KEY_SECRET,
-        })
-        const paymentDetails = await rzp.payments.fetch(razorpay_payment_id)
-        if (paymentDetails) {
-          resolvedPaymentMode = formatPaymentMethod(paymentDetails)
-          if (paymentDetails.amount) {
-            resolvedAmountPaid = paymentDetails.amount / 100
-          }
+
+    try {
+      const rzp = new Razorpay({
+        key_id: process.env.RAZORPAY_KEY_ID,
+        key_secret: key_secret,
+      })
+      const paymentDetails = await rzp.payments.fetch(razorpay_payment_id)
+      if (paymentDetails) {
+        resolvedPaymentMode = formatPaymentMethod(paymentDetails)
+        if (paymentDetails.amount) {
+          resolvedAmountPaid = paymentDetails.amount / 100
         }
-      } catch (fetchErr) {
-        console.warn('[Fetch Razorpay Method]:', fetchErr.message)
       }
-    } else if (isSandboxPayment) {
-      resolvedPaymentMode = 'UPI'
+    } catch (fetchErr) {
+      console.warn('[Fetch Razorpay Method]:', fetchErr.message)
     }
 
     // Idempotent ticket fulfillment via database-level unique constraints
