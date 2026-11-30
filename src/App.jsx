@@ -28,14 +28,7 @@ import { DEFAULT_PACKAGES } from './constants/packages'
 import { trackMetaPurchase } from './utils/metaPixel'
 
 export default function App() {
-  const [activeTicket, setActiveTicket] = useState(() => {
-    try {
-      const cached = sessionStorage.getItem('last_booked_ticket') || localStorage.getItem('last_booked_ticket')
-      return cached ? JSON.parse(cached) : null
-    } catch {
-      return null
-    }
-  })
+  const [activeTicket, setActiveTicket] = useState(null)
   const [autoDownloadTicket, setAutoDownloadTicket] = useState(false)
   const [isBookingOpen, setIsBookingOpen] = useState(false)
   const [selectedPackageKey, setSelectedPackageKey] = useState('adult')
@@ -319,6 +312,17 @@ export default function App() {
         onClose={() => {
           setActiveTicket(null)
           setAutoDownloadTicket(false)
+          try {
+            const url = new URL(window.location.href)
+            if (url.searchParams.has('ticket') || url.searchParams.has('ticketId')) {
+              url.searchParams.delete('ticket')
+              url.searchParams.delete('ticketId')
+              url.searchParams.delete('download')
+              window.history.replaceState({}, '', url.pathname + (url.search ? url.search : '') + url.hash)
+            }
+            localStorage.removeItem('last_booked_ticket')
+            sessionStorage.removeItem('last_booked_ticket')
+          } catch {}
         }}
       />
     </div>
