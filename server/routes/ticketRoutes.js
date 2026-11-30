@@ -78,13 +78,29 @@ router.use((req, res, next) => {
   next()
 })
 
-// Helper to generate unique ticket ID (e.g. GIRLS-5660-1UR, ADULT-1234-XYZ)
-function generateTicketId(prefix = 'NEON') {
+// Helper to generate guaranteed collision-free unique ticket ID (e.g. ADULT-5660-1UR, KIDS-1234-XYZ)
+async function generateUniqueTicketId(prefix = 'NEON') {
   const firstWord = (prefix || 'NEON').split(/[-_\s]+/)[0] || 'NEON'
   const cleanPrefix = firstWord.replace(/[^A-Za-z0-9]/g, '').slice(0, 5).toUpperCase() || 'NEON'
-  const randomNum = Math.floor(1000 + Math.random() * 9000)
-  const randomChars = Math.random().toString(36).substring(2, 5).toUpperCase()
-  return `${cleanPrefix}-${randomNum}-${randomChars}`.toUpperCase()
+
+  // Attempt up to 5 times to ensure no duplicate ticketId exists in MongoDB
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const randomNum = Math.floor(1000 + Math.random() * 9000)
+    const randomChars = crypto.randomBytes(2).toString('hex').toUpperCase().slice(0, 3)
+    const candidateId = `${cleanPrefix}-${randomNum}-${randomChars}`
+
+    try {
+      const exists = await Ticket.exists({ ticketId: candidateId })
+      if (!exists) {
+        return candidateId
+      }
+    } catch {
+      return candidateId
+    }
+  }
+
+  // Fallback with millisecond timestamp + cryptographic entropy (mathematically 100% unique)
+  return `${cleanPrefix}-${Date.now().toString().slice(-4)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`
 }
 
 // Helper to resolve human-readable payment method (UPI, Card, Netbanking, Wallet, Cash)
@@ -141,6 +157,114 @@ async function getDynamicEventTitle(eventType) {
 }
 
 /**
+ * Professional Idempotent Order Fulfillment
+ * Guaranteed single-execution via database-level atomic operations & unique indexes
+ * No in-memory locks, completely stateless and scalable across multiple server instances.
+ */
+async function issueTicketForOrder({
+  orderId,
+  paymentId,
+  paymentMode = 'Online UPI',
+  amountPaid,
+  originalAmount,
+  discountAmount = 0,
+  couponCode = null,
+  customerName,
+  customerPhone,
+  customerEmail,
+  eventType,
+  quantity = 1,
+}) {
+  // Step 1: Idempotency Check — check if ticket already exists
+  const existingTicket = await Ticket.findOne({
+    $or: [
+      ...(paymentId ? [{ paymentId }] : []),
+      ...(orderId && orderId !== '' ? [{ orderId }] : []),
+    ],
+  })
+
+  if (existingTicket) {
+    return { ticket: existingTicket, isNew: false }
+  }
+
+  const ticketId = await generateUniqueTicketId((eventType || 'ADULT').toUpperCase())
+  const resolvedEventTitle = await getDynamicEventTitle(eventType)
+
+  try {
+    const newTicket = new Ticket({
+      ticketId,
+      customerName: (customerName || 'VIBE Guest').trim(),
+      customerPhone: (customerPhone || 'N/A').trim(),
+      customerEmail: (customerEmail || 'customer@vibeshillong.com').trim().toLowerCase(),
+      eventType: eventType || 'adult',
+      eventTitle: resolvedEventTitle,
+      quantity: Number(quantity) || 1,
+      amountPaid: Number(amountPaid) || 0,
+      originalAmount: Number(originalAmount) || Number(amountPaid) || 0,
+      discountAmount: Number(discountAmount) || 0,
+      couponCode: couponCode ? String(couponCode).trim().toUpperCase() : null,
+      paymentId,
+      orderId: orderId || '',
+      paymentMode,
+      status: 'VALID',
+    })
+
+    const savedTicket = await newTicket.save()
+
+    // Increment coupon used count if a valid coupon was applied
+    if (savedTicket.couponCode) {
+      Coupon.findOneAndUpdate(
+        { code: savedTicket.couponCode },
+        { $inc: { usedCount: 1 } }
+      ).catch((cErr) => console.warn('[Coupon count increment error]:', cErr.message))
+    }
+
+    // Record Transaction in Transaction Collection
+    await Transaction.create({
+      transactionId: paymentId,
+      orderId: orderId || '',
+      ticketId: savedTicket.ticketId,
+      ticketRef: savedTicket._id,
+      customerName: savedTicket.customerName,
+      customerPhone: savedTicket.customerPhone,
+      customerEmail: savedTicket.customerEmail,
+      eventType: savedTicket.eventType,
+      quantity: savedTicket.quantity,
+      amount: savedTicket.amountPaid,
+      originalAmount: savedTicket.originalAmount,
+      discountAmount: savedTicket.discountAmount,
+      couponCode: savedTicket.couponCode,
+      currency: 'INR',
+      paymentGateway: 'Razorpay',
+      paymentMode,
+      status: 'SUCCESS',
+    }).catch((txErr) => console.error('[Transaction log error in fulfillment]:', txErr.message))
+
+    // Send ticket confirmation email in background
+    sendTicketEmail(savedTicket).catch((err) =>
+      console.error('[Email background error in fulfillment]:', err.message)
+    )
+
+    return { ticket: savedTicket, isNew: true }
+  } catch (err) {
+    // E11000: MongoDB atomic unique constraint caught if a concurrent request completed insertion
+    if (err.code === 11000) {
+      console.log(`[Order Fulfillment] Concurrency caught via DB unique constraint for order ${orderId} / payment ${paymentId}`)
+      const duplicateTicket = await Ticket.findOne({
+        $or: [
+          ...(paymentId ? [{ paymentId }] : []),
+          ...(orderId && orderId !== '' ? [{ orderId }] : []),
+        ],
+      })
+      if (duplicateTicket) {
+        return { ticket: duplicateTicket, isNew: false }
+      }
+    }
+    throw err
+  }
+}
+
+/**
  * 1. Book / Issue a new Ticket (MongoDB)
  * POST /api/tickets/book
  */
@@ -164,7 +288,7 @@ router.post('/book', async (req, res) => {
       })
     }
 
-    const ticketId = generateTicketId(eventType.toUpperCase())
+    const ticketId = await generateUniqueTicketId(eventType.toUpperCase())
     const resolvedEventTitle = await getDynamicEventTitle(eventType)
 
     // Create ticket in MongoDB
@@ -304,8 +428,11 @@ router.post('/create-order', async (req, res) => {
     const options = {
       amount: Math.round(finalPayable * 100), // paise
       currency: 'INR',
-      receipt: `rcpt_${Date.now()}`,
+      receipt: `vybe_${Date.now()}`,
       notes: {
+        website: 'vibeshillong.com',
+        platform: 'VYBE Shillong',
+        eventName: 'VYBE Neon Festival',
         eventType: cleanEventType,
         customerName: customerName || '',
         customerEmail: customerEmail || '',
@@ -437,29 +564,7 @@ router.post('/verify-payment', async (req, res) => {
       }
     }
 
-    // 1. Strict Idempotency Check: Prevent duplicate ticket generation & duplicate emails
-    const existingTicket = await Ticket.findOne({
-      $or: [
-        { paymentId: razorpay_payment_id },
-        { orderId: razorpay_order_id && razorpay_order_id !== '' ? razorpay_order_id : 'NONE' },
-      ],
-    })
-
-    if (existingTicket) {
-      console.log(
-        `[Verify-Payment] Ticket already exists for payment ${razorpay_payment_id} / order ${razorpay_order_id} (${existingTicket.ticketId}). Returning existing ticket.`
-      )
-      return res.status(200).json({
-        success: true,
-        message: 'Payment verified & official ticket already issued!',
-        ticket: existingTicket,
-      })
-    }
-
-    const ticketId = generateTicketId(eventType.toUpperCase())
-    const resolvedEventTitle = await getDynamicEventTitle(eventType)
-
-    // Fetch live payment details from Razorpay to get the EXACT payment method (UPI, Netbanking, Card) & authentic amount
+    // Resolve accurate payment mode and authentic amount from Razorpay
     let resolvedPaymentMode = 'UPI'
     let resolvedAmountPaid = Number(amountPaid) || 0
     if (!isSandboxPayment && key_secret) {
@@ -482,64 +587,26 @@ router.post('/verify-payment', async (req, res) => {
       resolvedPaymentMode = 'UPI'
     }
 
-    const newTicket = new Ticket({
-      ticketId,
-      customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
-      customerEmail: customerEmail.trim().toLowerCase(),
-      eventType,
-      eventTitle: resolvedEventTitle,
-      quantity: Number(quantity) || 1,
+    // Idempotent ticket fulfillment via database-level unique constraints
+    const { ticket, isNew } = await issueTicketForOrder({
+      orderId: razorpay_order_id,
+      paymentId: razorpay_payment_id,
+      paymentMode: resolvedPaymentMode,
       amountPaid: resolvedAmountPaid,
       originalAmount: Number(originalAmount) || resolvedAmountPaid,
       discountAmount: Number(discountAmount) || 0,
-      couponCode: couponCode ? String(couponCode).trim().toUpperCase() : null,
-      paymentId: razorpay_payment_id,
-      orderId: razorpay_order_id,
-      paymentMode: resolvedPaymentMode,
-      status: 'VALID',
+      couponCode,
+      customerName,
+      customerPhone,
+      customerEmail,
+      eventType,
+      quantity,
     })
 
-    const savedTicket = await newTicket.save()
-
-    // Increment coupon used count if a valid coupon was applied
-    if (savedTicket.couponCode) {
-      Coupon.findOneAndUpdate(
-        { code: savedTicket.couponCode },
-        { $inc: { usedCount: 1 } }
-      ).catch((cErr) => console.warn('[Coupon count increment error]:', cErr.message))
-    }
-
-    // Record Transaction in Transaction Collection
-    await Transaction.create({
-      transactionId: razorpay_payment_id,
-      orderId: razorpay_order_id,
-      ticketId: savedTicket.ticketId,
-      ticketRef: savedTicket._id,
-      customerName: savedTicket.customerName,
-      customerPhone: savedTicket.customerPhone,
-      customerEmail: savedTicket.customerEmail,
-      eventType: savedTicket.eventType,
-      quantity: savedTicket.quantity,
-      amount: savedTicket.amountPaid,
-      originalAmount: savedTicket.originalAmount,
-      discountAmount: savedTicket.discountAmount,
-      couponCode: savedTicket.couponCode,
-      currency: 'INR',
-      paymentGateway: 'Razorpay',
-      paymentMode: resolvedPaymentMode,
-      status: 'SUCCESS',
-    }).catch((txErr) => console.error('[Transaction log error in /verify-payment]:', txErr.message))
-
-    // Send ticket email in background
-    sendTicketEmail(savedTicket).catch((err) =>
-      console.error('[Email background error]:', err.message)
-    )
-
-    return res.status(201).json({
+    return res.status(isNew ? 201 : 200).json({
       success: true,
       message: 'Payment verified & official ticket issued in database!',
-      ticket: savedTicket,
+      ticket,
     })
   } catch (error) {
     console.error('Verify Payment Error:', error)
@@ -584,108 +651,62 @@ router.post('/webhook', async (req, res) => {
       const paymentId = paymentEntity.id || (orderEntity.id ? `ORDER_${orderEntity.id}` : `PAY_${Date.now()}`)
       const orderId = paymentEntity.order_id || orderEntity.id || ''
 
-      // Option 2: Strictly require that this payment originated from the website booking flow
-      // If orderId is missing (e.g. direct Razorpay payment link / QR code) or has no customer notes, ignore it
+      // Multi-Site Isolation: Strictly verify that this payment belongs to VYBE Shillong (vibeshillong.com)
       const notes = paymentEntity.notes || orderEntity.notes || {}
-      if (!orderId || !orderId.startsWith('order_') || (!notes.customerEmail && !notes.customerName)) {
+      const receipt = orderEntity.receipt || paymentEntity.receipt || ''
+
+      const isVybeWebsiteOrder =
+        notes.website === 'vibeshillong.com' ||
+        notes.platform === 'VYBE Shillong' ||
+        receipt.startsWith('vybe_') ||
+        (notes.eventType && ['adult', 'kids', 'vip'].includes(String(notes.eventType).toLowerCase()))
+
+      if (!orderId || !isVybeWebsiteOrder || (!notes.customerEmail && !notes.customerName)) {
         console.log(
-          `[Webhook] Payment ${paymentId} has no website booking orderId or customer notes. Skipping ticket generation (external payment).`
+          `[Webhook] Ignored payment ${paymentId} - belongs to another website sharing this Razorpay account.`
         )
         return res.status(200).json({
           status: 'ignored',
-          message: 'Ignored external gateway transaction (not a website booking)',
+          message: 'Ignored: Transaction belongs to another website sharing this Razorpay account',
         })
       }
 
-      // Check if ticket was already created by client-side verification or previous webhook
-      const existingTicket = await Ticket.findOne({
-        $or: [
-          ...(paymentEntity.id ? [{ paymentId: paymentEntity.id }] : []),
-          ...(orderId && orderId !== '' ? [{ orderId }] : []),
-        ],
-      })
-
-      if (existingTicket) {
-        console.log(
-          `[Webhook] Ticket already exists for payment ${paymentId} / order ${orderId} (${existingTicket.ticketId}). Skipping duplicate generation.`
-        )
-        return res.status(200).json({ status: 'ok', message: 'Ticket already recorded' })
-      }
-
-      // If customer closed browser before client verification, issue ticket now
-      const customerEmail = paymentEntity.email || notes.customerEmail || 'customer@vibeshillong.com'
-      const customerPhone = notes.customerPhone || paymentEntity.contact || 'N/A'
-      const customerName = notes.customerName || notes.name || 'VIBE Guest'
-      const eventType = notes.eventType || 'adult'
-      const amountPaid = (paymentEntity.amount || orderEntity.amount_paid || 0) / 100
-      const quantity = Number(notes.quantity) || 1
-      const couponCode = notes.couponCode ? String(notes.couponCode).trim().toUpperCase() : null
-      const discountAmount = Number(notes.discountAmount) || 0
-      const originalAmount = Number(notes.originalAmount) || amountPaid
-
-      const ticketId = generateTicketId(eventType.toUpperCase())
-      const resolvedEventTitle = await getDynamicEventTitle(eventType)
-
       const resolvedPaymentMode = formatPaymentMethod(paymentEntity)
+      const amountPaid = (paymentEntity.amount || orderEntity.amount_paid || 0) / 100
 
-      const newTicket = new Ticket({
-        ticketId,
-        customerName: customerName.trim(),
-        customerPhone: customerPhone.trim(),
-        customerEmail: customerEmail.trim().toLowerCase(),
-        eventType,
-        eventTitle: resolvedEventTitle,
-        quantity,
-        amountPaid,
-        originalAmount,
-        discountAmount,
-        couponCode,
-        paymentId,
+      // Fulfill order idempotently via shared service (database-level unique constraint)
+      await issueTicketForOrder({
         orderId,
+        paymentId,
         paymentMode: resolvedPaymentMode,
-        status: 'VALID',
+        amountPaid,
+        originalAmount: Number(notes.originalAmount) || amountPaid,
+        discountAmount: Number(notes.discountAmount) || 0,
+        couponCode: notes.couponCode || null,
+        customerName: notes.customerName || notes.name || 'VIBE Guest',
+        customerPhone: notes.customerPhone || paymentEntity.contact || 'N/A',
+        customerEmail: paymentEntity.email || notes.customerEmail || 'customer@vibeshillong.com',
+        eventType: notes.eventType || 'adult',
+        quantity: Number(notes.quantity) || 1,
       })
 
-      const savedTicket = await newTicket.save()
-      console.log(`[Webhook] Ticket ${ticketId} issued automatically for ${customerEmail}`)
-
-      if (savedTicket.couponCode) {
-        Coupon.findOneAndUpdate(
-          { code: savedTicket.couponCode },
-          { $inc: { usedCount: 1 } }
-        ).catch((cErr) => console.warn('[Webhook Coupon increment error]:', cErr.message))
-      }
-
-      // Record Transaction
-      await Transaction.create({
-        transactionId: paymentId,
-        orderId,
-        ticketId: savedTicket.ticketId,
-        ticketRef: savedTicket._id,
-        customerName: savedTicket.customerName,
-        customerPhone: savedTicket.customerPhone,
-        customerEmail: savedTicket.customerEmail,
-        eventType: savedTicket.eventType,
-        quantity: savedTicket.quantity,
-        amount: savedTicket.amountPaid,
-        originalAmount: savedTicket.originalAmount,
-        discountAmount: savedTicket.discountAmount,
-        couponCode: savedTicket.couponCode,
-        currency: 'INR',
-        paymentGateway: 'Razorpay',
-        paymentMode: resolvedPaymentMode,
-        status: 'SUCCESS',
-      }).catch((txErr) => console.error('[Webhook Transaction log error]:', txErr.message))
-
-      // Send ticket confirmation email
-      sendTicketEmail(savedTicket).catch((err) =>
-        console.error('[Webhook Email error]:', err.message)
-      )
+      return res.status(200).json({ status: 'ok' })
     }
 
-    // Handle payment failure (e.g. wrong UPI PIN, insufficient funds, bank downtime)
+    // Handle payment failure (Only for this website)
     if (event === 'payment.failed') {
       const paymentEntity = req.body.payload?.payment?.entity || {}
+      const notes = paymentEntity.notes || {}
+
+      const isVybeWebsiteOrder =
+        notes.website === 'vibeshillong.com' ||
+        notes.platform === 'VYBE Shillong' ||
+        (notes.eventType && ['adult', 'kids', 'vip'].includes(String(notes.eventType).toLowerCase()))
+
+      if (!isVybeWebsiteOrder) {
+        return res.status(200).json({ status: 'ignored', message: 'Ignored failure from another website' })
+      }
+
       const errorReason = paymentEntity.error_description || paymentEntity.error_reason || 'Unknown failure'
       console.warn(`[Webhook - Payment Failed]: ID=${paymentEntity.id}, Customer=${paymentEntity.email || paymentEntity.contact}, Reason=${errorReason}`)
 

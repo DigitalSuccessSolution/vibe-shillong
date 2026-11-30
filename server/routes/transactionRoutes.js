@@ -57,7 +57,15 @@ router.get('/', async (req, res) => {
     }
 
     const limit = parseInt(req.query.limit) || 1000
-    const transactions = await Transaction.find().sort({ createdAt: -1 }).limit(limit)
+    // Multi-site filter: Only retrieve transactions belonging to VYBE Shillong
+    const websiteFilter = {
+      $or: [
+        { ticketRef: { $ne: null } },
+        { ticketId: { $type: 'string', $gt: '' } },
+        { eventType: { $in: ['adult', 'kids', 'vip'] } },
+      ],
+    }
+    const transactions = await Transaction.find(websiteFilter).sort({ createdAt: -1 }).limit(limit)
 
     // Calculate Summary Metrics
     const totalTransactions = transactions.length

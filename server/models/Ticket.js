@@ -60,7 +60,6 @@ const ticketSchema = new mongoose.Schema(
     paymentId: {
       type: String,
       default: 'OFFLINE_OR_MANUAL',
-      index: true,
     },
     paymentMode: {
       type: String,
@@ -68,7 +67,6 @@ const ticketSchema = new mongoose.Schema(
     },
     orderId: {
       type: String,
-      index: true,
     },
     // Gate validation status: VALID -> USED
     status: {
@@ -88,6 +86,32 @@ const ticketSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+  }
+)
+
+// Strict unique constraint: One ticket record per Razorpay order ID
+ticketSchema.index(
+  { orderId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      orderId: { $type: 'string', $gt: '' },
+    },
+  }
+)
+
+// Strict unique constraint: One ticket record per online Razorpay payment ID
+ticketSchema.index(
+  { paymentId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      paymentId: {
+        $type: 'string',
+        $gt: '',
+        $nin: ['OFFLINE_OR_MANUAL', 'NONE'],
+      },
+    },
   }
 )
 
