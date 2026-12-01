@@ -13,12 +13,12 @@ import { kidsActivities } from '../data/eventData'
 import VideoShowcase from '../components/VideoShowcase'
 
 const kidsHeroImages = [
-  { src: '/images/tina/kids-hero.png', alt: 'Kids Neon Carnival Main Stage & Games' },
-  { src: '/images/tina/Neon Family Glow Party.png', alt: 'Kids Neon Carnival Family Glow Party' },
-  { src: '/images/tina/Neon Cat Face Painting Fun.png', alt: 'Kids Cosmetic Face Painting' },
-  { src: '/images/tina/Neon Glowstick Dance Party.png', alt: 'Glow Stick Dance Party' },
-  { src: '/images/tina/Neon Butterfly Blacklight Crafting.png', alt: 'DIY Blacklight Crafting Workshop' },
-  { src: '/images/tina/Neon Ring Toss Party.png', alt: 'Neon Carnival Soft Play & Games' },
+  { src: '/images/tina/kids-hero.avif', alt: 'Kids Neon Carnival Main Stage & Games' },
+  { src: '/images/tina/Neon Family Glow Party.avif', alt: 'Kids Neon Carnival Family Glow Party' },
+  { src: '/images/tina/Neon Cat Face Painting Fun.avif', alt: 'Kids Cosmetic Face Painting' },
+  { src: '/images/tina/Neon Glowstick Dance Party.avif', alt: 'Glow Stick Dance Party' },
+  { src: '/images/tina/Neon Butterfly Blacklight Crafting.avif', alt: 'DIY Blacklight Crafting Workshop' },
+  { src: '/images/tina/Neon Ring Toss Party.avif', alt: 'Neon Carnival Soft Play & Games' },
 ]
 
 export default function KidsEventDetailPage({ packages = [], onOpenBooking, onNavigateHome }) {

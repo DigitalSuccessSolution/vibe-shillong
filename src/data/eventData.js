@@ -31,19 +31,19 @@ export const tinaImages = [
 ]
 
 export const kidsActivities = [
-  { title: 'Neon face painting', text: 'Glow-up looks made for the blacklight.', img: '/images/tina/Neon Cat Face Painting Fun.png', iconType: 'palette' },
-  { title: 'Glow stick dance party', text: 'Move, dance and light up the floor.', img: '/images/tina/Neon Glowstick Dance Party.png', iconType: 'zap' },
-  { title: 'Blacklight crafts', text: 'Create something bright to take home.', img: '/images/tina/Neon Butterfly Blacklight Crafting.png', iconType: 'gift' },
-  { title: 'Neon games & challenges', text: 'Play, participate and win.', img: '/images/tina/Neon Ring Toss Party.png', iconType: 'star' },
+  { title: 'Neon face painting', text: 'Glow-up looks made for the blacklight.', img: '/images/tina/Neon Cat Face Painting Fun.avif', iconType: 'palette' },
+  { title: 'Glow stick dance party', text: 'Move, dance and light up the floor.', img: '/images/tina/Neon Glowstick Dance Party.avif', iconType: 'zap' },
+  { title: 'Blacklight crafts', text: 'Create something bright to take home.', img: '/images/tina/Neon Butterfly Blacklight Crafting.avif', iconType: 'gift' },
+  { title: 'Neon games & challenges', text: 'Play, participate and win.', img: '/images/tina/Neon Ring Toss Party.avif', iconType: 'star' },
 ]
 
 export const adultHighlights = [
-  { label: 'UV dance floor', img: '/images/tina/UV Neon Dance Floor Celebration.png' },
-  { label: 'Neon face painting', img: '/images/tina/Neon Face Painting Celebration.png' },
-  { label: 'Fashion competition', img: '/images/tina/Neon Runway Fashion Show.png' },
-  { label: 'Photo booth', img: '/images/tina/Neon Photo Booth Celebration.png' },
-  { label: 'Signature drinks', img: '/images/tina/Neon Trio of Colorful Cocktails.png' },
-  { label: 'Glow accessories', img: '/images/tina/Neon Glow Party Accessories Still Life.png' },
+  { label: 'UV dance floor', img: '/images/tina/UV Neon Dance Floor Celebration.avif' },
+  { label: 'Neon face painting', img: '/images/tina/Neon Face Painting Celebration.avif' },
+  { label: 'Fashion competition', img: '/images/tina/Neon Runway Fashion Show.avif' },
+  { label: 'Photo booth', img: '/images/tina/Neon Photo Booth Celebration.avif' },
+  { label: 'Signature drinks', img: '/images/tina/Neon Trio of Colorful Cocktails.avif' },
+  { label: 'Glow accessories', img: '/images/tina/Neon Glow Party Accessories Still Life.avif' },
 ]
 
 export const galleryImages = [

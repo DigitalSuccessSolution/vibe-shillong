@@ -103,7 +103,7 @@ export default function ContactSection() {
           {/* Party Atmospheric Visual */}
           <div className="h-44 sm:h-52 overflow-hidden rounded-2xl border border-white/10 shadow-2xl relative">
             <img
-              src="/images/tina/Neon Nightclub Dancefloor Spectacle.png"
+              src="/images/tina/Neon Nightclub Dancefloor Spectacle.avif"
               alt="VIBE Shillong Celebration"
               className="w-full h-full object-cover brightness-85"
               loading="lazy"

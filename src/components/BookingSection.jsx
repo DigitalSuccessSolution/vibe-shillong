@@ -293,7 +293,7 @@ export default function BookingSection({ onTicketGenerated }) {
           {/* Party Atmospheric Visual */}
           <div className="h-52 sm:h-60 overflow-hidden rounded-2xl border border-white/10 shadow-2xl relative">
             <img
-              src="/images/tina/Neon Nightclub Dancefloor Spectacle.png"
+              src="/images/tina/Neon Nightclub Dancefloor Spectacle.avif"
               alt="Neon Festival Celebration"
               className="w-full h-full object-cover brightness-85"
               loading="lazy"

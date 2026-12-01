@@ -13,11 +13,11 @@ import { adultHighlights } from '../data/eventData'
 import VideoShowcase from '../components/VideoShowcase'
 
 const adultHeroImages = [
-  { src: '/images/tina/adult-hero.png', alt: 'Adult Neon Nights Club Rave & Stage' },
-  { src: '/images/tina/Neon Nightclub Dancefloor Spectacle.png', alt: 'Adult Neon Nights Club Rave' },
-  { src: '/images/tina/UV Neon Dance Floor Celebration.png', alt: 'High Energy UV Dance Floor' },
-  { src: '/images/tina/Neon Runway Fashion Show.png', alt: 'Blacklight Neon Runway Fashion Show' },
-  { src: '/images/tina/Neon Photo Booth Celebration.png', alt: 'Neon Glow Photo Booth & Crowd' },
+  { src: '/images/tina/adult-hero.avif', alt: 'Adult Neon Nights Club Rave & Stage' },
+  { src: '/images/tina/Neon Nightclub Dancefloor Spectacle.avif', alt: 'Adult Neon Nights Club Rave' },
+  { src: '/images/tina/UV Neon Dance Floor Celebration.avif', alt: 'High Energy UV Dance Floor' },
+  { src: '/images/tina/Neon Runway Fashion Show.avif', alt: 'Blacklight Neon Runway Fashion Show' },
+  { src: '/images/tina/Neon Photo Booth Celebration.avif', alt: 'Neon Glow Photo Booth & Crowd' },
 ]
 
 export default function AdultEventDetailPage({ packages = [], onOpenBooking, onNavigateHome }) {
@@ -184,7 +184,7 @@ export default function AdultEventDetailPage({ packages = [], onOpenBooking, onN
             <div className="md:col-span-4">
               <div className="relative aspect-[4/5] rounded-xl overflow-hidden border border-white/10 bg-black group shadow-xl">
                 <img
-                  src="/images/tina/tina.jpeg"
+                  src="/images/tina/tina.avif"
                   alt="DJ Tina - Celebrity Headliner"
                   className="w-full h-full object-cover object-top brightness-95 group-hover:scale-105 transition-transform duration-500"
                   loading="lazy"

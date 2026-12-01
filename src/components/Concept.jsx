@@ -26,7 +26,7 @@ export default function Concept({ onNavigateToKids, onNavigateToAdult }) {
           className="group relative min-h-[420px] rounded-2xl overflow-hidden border border-neon-cyan/30 hover:border-neon-cyan/70 flex items-end transition-all duration-300 cursor-pointer shadow-lg hover:shadow-[0_0_30px_rgba(53,234,255,0.15)]"
         >
           <img
-            src="/images/tina/Neon Family Glow Party.png"
+            src="/images/tina/kids-hero.avif"
             alt="Neon Family Glow Party"
             className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
             loading="lazy"
@@ -60,7 +60,7 @@ export default function Concept({ onNavigateToKids, onNavigateToAdult }) {
           className="group relative min-h-[420px] rounded-2xl overflow-hidden border border-neon-pink/30 hover:border-neon-pink/70 flex items-end transition-all duration-300 cursor-pointer shadow-lg hover:shadow-[0_0_30px_rgba(255,53,196,0.15)]"
         >
           <img
-            src="/images/tina/Neon Nightclub Dancefloor Spectacle.png"
+            src="/images/tina/adult-hero.avif"
             alt="Neon Nightclub Dancefloor Spectacle"
             className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
             loading="lazy"

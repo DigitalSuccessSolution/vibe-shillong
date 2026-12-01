@@ -54,7 +54,7 @@ export default function AdultSection({ packages = [], onNavigateToDetail }) {
           <div className="lg:col-span-4 xl:col-span-4 flex flex-col">
             <div className="relative aspect-[4/5] w-full max-w-sm rounded-2xl overflow-hidden border border-white/20 shadow-2xl bg-black group">
               <img
-                src="/images/tina/tina.jpeg"
+                src="/images/tina/tina.avif"
                 alt="DJ Tina - Celebrity Headliner"
                 className="w-full h-full object-cover object-top brightness-95 group-hover:scale-105 transition-transform duration-500"
                 loading="lazy"
