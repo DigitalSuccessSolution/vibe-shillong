@@ -1,21 +1,17 @@
 import express from 'express'
 import mongoose from 'mongoose'
 import Package from '../models/Package.js'
-import { DEFAULT_PACKAGES } from '../constants/packages.js'
 
 const router = express.Router()
 
-// GET /api/packages - List packages (auto-seeds defaults in MongoDB if collection is empty)
+// GET /api/packages - Pure read from MongoDB packages collection
 router.get('/', async (req, res) => {
   try {
     if (mongoose.connection.readyState !== 1) {
       return res.status(503).json({ success: false, message: 'Database connection is being established' })
     }
 
-    let packages = await Package.find().sort({ createdAt: 1 })
-    if (!packages || packages.length === 0) {
-      packages = await Package.insertMany(DEFAULT_PACKAGES)
-    }
+    const packages = await Package.find().sort({ createdAt: 1 })
     return res.json({ success: true, packages })
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message })

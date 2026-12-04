@@ -27,7 +27,6 @@ import Pagination from '../../components/admin/Pagination'
 import DateFilter, { matchesDateFilter } from '../../components/admin/DateFilter'
 import { useDebounce } from '../../hooks/useDebounce'
 import { API_BASE_URL } from '../../config/api'
-import { DEFAULT_PACKAGES } from '../../constants/packages'
 
 export default function AttendeesPage({
   ticketsList: propTickets = [],
@@ -35,7 +34,7 @@ export default function AttendeesPage({
   loading: propLoading = false,
 }) {
   const [localTickets, setLocalTickets] = useState([])
-  const [packages, setPackages] = useState(DEFAULT_PACKAGES)
+  const [packages, setPackages] = useState([])
   const [internalLoading, setInternalLoading] = useState(false)
   const [attendeeFilter, setAttendeeFilter] = useState('all') // 'all' | 'USED' | 'VALID' | 'CANCELLED'
   const [passFilter, setPassFilter] = useState('all')

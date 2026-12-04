@@ -26,7 +26,7 @@ export default function KidsEventDetailPage({ packages = [], onOpenBooking, onNa
   const touchStartX = useRef(null)
 
   const kidsPkg = (packages || []).find((p) => p.key === 'kids')
-  const kidsPrice = kidsPkg ? kidsPkg.price : 1000
+  const kidsPrice = kidsPkg ? Number(kidsPkg.price) : null
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -155,7 +155,7 @@ export default function KidsEventDetailPage({ packages = [], onOpenBooking, onNa
                 Family Day Pass • Limited Entry Slots
               </div>
               <div className="text-lg sm:text-xl font-bold font-space text-white">
-                ₹{kidsPrice.toLocaleString('en-IN')} <span className="text-xs font-normal text-white/60">(Admit 2: 1 Child + 1 Parent)</span>
+                {kidsPrice !== null ? `₹${kidsPrice.toLocaleString('en-IN')}` : '...'} <span className="text-xs font-normal text-white/60">(Admit 2: 1 Child + 1 Parent)</span>
               </div>
             </div>
           </div>
@@ -234,7 +234,7 @@ export default function KidsEventDetailPage({ packages = [], onOpenBooking, onNa
           </div>
 
           <div className="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-end shrink-0">
-            <div className="font-bold font-space text-3xl text-white">₹{kidsPrice.toLocaleString('en-IN')}</div>
+            <div className="font-bold font-space text-3xl text-white">{kidsPrice !== null ? `₹${kidsPrice.toLocaleString('en-IN')}` : '...'}</div>
             <button
               onClick={() => onOpenBooking('kids')}
               className="inline-flex items-center justify-center px-7 py-3 text-xs font-bold bg-neon-cyan text-[#071016] hover:opacity-90 transition-all rounded-lg cursor-pointer"
@@ -254,7 +254,7 @@ export default function KidsEventDetailPage({ packages = [], onOpenBooking, onNa
       <aside aria-label="Mobile booking action" className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#07040e]/95 backdrop-blur-xl border-t border-white/10 px-5 py-3 flex items-center justify-between shadow-[0_-8px_30px_rgba(0,0,0,0.8)]">
         <div>
           <span className="text-[10px] uppercase font-mono tracking-wider text-white/60 block">Family Pass (Admit 2)</span>
-          <span className="text-xl font-bold font-space text-white">₹{kidsPrice.toLocaleString('en-IN')}</span>
+          <span className="text-xl font-bold font-space text-white">{kidsPrice !== null ? `₹${kidsPrice.toLocaleString('en-IN')}` : '...'}</span>
         </div>
         <button
           onClick={() => onOpenBooking('kids')}

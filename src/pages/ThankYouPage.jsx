@@ -20,14 +20,34 @@ import { QRCodeSVG } from 'qrcode.react'
 import { API_BASE_URL } from '../config/api'
 import { trackMetaPurchase } from '../utils/metaPixel'
 
+function getTicketIdFromLocation() {
+  if (typeof window === 'undefined') return null
+  const params = new URLSearchParams(window.location.search)
+  return (
+    params.get('ticket') ||
+    params.get('ticketId') ||
+    (window.location.hash.includes('ticket=')
+      ? window.location.hash.split('ticket=')[1]?.split('&')[0]
+      : null)
+  )
+}
+
 export default function ThankYouPage({
   ticket,
   packages = [],
   onNavigateHome,
   onNavigateMyBookings,
 }) {
+  const urlTicketId = getTicketIdFromLocation()
+  const normalizedUrlTicketId = urlTicketId ? urlTicketId.trim().toUpperCase() : null
+
   const [activeTicket, setActiveTicket] = useState(() => {
-    if (ticket) return ticket
+    if (ticket && (!normalizedUrlTicketId || ticket.ticketId?.toUpperCase() === normalizedUrlTicketId)) {
+      return ticket
+    }
+    if (normalizedUrlTicketId) {
+      return null
+    }
     try {
       const cached =
         sessionStorage.getItem('last_booked_ticket') ||
@@ -38,7 +58,12 @@ export default function ThankYouPage({
     }
   })
   const [loading, setLoading] = useState(() => {
-    if (ticket) return false
+    if (ticket && (!normalizedUrlTicketId || ticket.ticketId?.toUpperCase() === normalizedUrlTicketId)) {
+      return false
+    }
+    if (normalizedUrlTicketId) {
+      return true
+    }
     try {
       const cached =
         sessionStorage.getItem('last_booked_ticket') ||
@@ -53,37 +78,33 @@ export default function ThankYouPage({
   const ticketRef = useRef(null)
 
   useEffect(() => {
-    if (ticket) {
+    if (ticket && (!normalizedUrlTicketId || ticket.ticketId?.toUpperCase() === normalizedUrlTicketId)) {
       setActiveTicket(ticket)
+      setLoading(false)
       try {
         sessionStorage.setItem('last_booked_ticket', JSON.stringify(ticket))
         localStorage.setItem('last_booked_ticket', JSON.stringify(ticket))
       } catch {}
     }
-  }, [ticket])
+  }, [ticket, normalizedUrlTicketId])
 
   // Extract ticket ID from URL query if ticket not passed in props (e.g. reload or direct link)
   useEffect(() => {
-    if (activeTicket) {
-      // Fire Meta Pixel Purchase event for the ticket on Thank You page
-      trackMetaPurchase({
-        value: activeTicket.amountPaid,
-        contentName: activeTicket.eventTitle || activeTicket.eventType,
-        ticketId: activeTicket.ticketId,
-        eventKey: activeTicket.eventType,
-        quantity: activeTicket.quantity || 1,
-      })
+    if (activeTicket && (!normalizedUrlTicketId || activeTicket.ticketId?.toUpperCase() === normalizedUrlTicketId)) {
+      // Fire Meta Pixel Purchase event only for confirmed non-cancelled bookings
+      if (String(activeTicket.status || 'VALID').toUpperCase() !== 'CANCELLED') {
+        trackMetaPurchase({
+          value: activeTicket.amountPaid,
+          contentName: activeTicket.eventTitle || activeTicket.eventType,
+          ticketId: activeTicket.ticketId,
+          eventKey: activeTicket.eventType,
+          quantity: activeTicket.quantity || 1,
+        })
+      }
       return
     }
 
-    const params = new URLSearchParams(window.location.search)
-    const ticketIdFromUrl =
-      params.get('ticket') ||
-      params.get('ticketId') ||
-      (window.location.hash.includes('ticket=')
-        ? window.location.hash.split('ticket=')[1]?.split('&')[0]
-        : null)
-
+    const ticketIdFromUrl = normalizedUrlTicketId
     if (ticketIdFromUrl) {
       setLoading(true)
       fetch(`${API_BASE_URL}/api/tickets/${encodeURIComponent(ticketIdFromUrl)}`)
@@ -91,13 +112,15 @@ export default function ThankYouPage({
         .then((data) => {
           if (data.success && data.ticket) {
             setActiveTicket(data.ticket)
-            trackMetaPurchase({
-              value: data.ticket.amountPaid,
-              contentName: data.ticket.eventTitle || data.ticket.eventType,
-              ticketId: data.ticket.ticketId,
-              eventKey: data.ticket.eventType,
-              quantity: data.ticket.quantity || 1,
-            })
+            if (String(data.ticket.status || 'VALID').toUpperCase() !== 'CANCELLED') {
+              trackMetaPurchase({
+                value: data.ticket.amountPaid,
+                contentName: data.ticket.eventTitle || data.ticket.eventType,
+                ticketId: data.ticket.ticketId,
+                eventKey: data.ticket.eventType,
+                quantity: data.ticket.quantity || 1,
+              })
+            }
           }
         })
         .catch((err) => console.error('Error fetching ticket on Thank You page:', err))
@@ -105,7 +128,7 @@ export default function ThankYouPage({
     } else {
       setLoading(false)
     }
-  }, [activeTicket])
+  }, [activeTicket, normalizedUrlTicketId])
 
   const copyTicketId = () => {
     if (!activeTicket?.ticketId) return
@@ -199,6 +222,10 @@ export default function ThankYouPage({
     const clean = (activeTicket?.eventType || 'adult').replace(/[_-]+/g, ' ').trim()
     return clean.toLowerCase().endsWith('pass') ? clean : `${clean} Pass`
   })()
+
+  const rawStatus = (activeTicket?.status || 'VALID').toUpperCase()
+  const isCancelled = rawStatus.includes('CANCEL') || rawStatus === 'VOID'
+  const isUsed = rawStatus === 'USED'
 
   const timingDisplay = (() => {
     if (matchedPkg?.timing) return matchedPkg.timing
@@ -335,10 +362,22 @@ export default function ThankYouPage({
 
                   {/* Status Badge & Security Barcode */}
                   <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-3">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-bold">
-                      <ShieldCheck size={13} />
-                      Status: CONFIRMED & VALID
-                    </span>
+                    {isCancelled ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-400 text-[11px] font-bold">
+                        <ShieldCheck size={13} />
+                        Status: CANCELLED / REFUNDED
+                      </span>
+                    ) : isUsed ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-bold">
+                        <CheckCircle2 size={13} />
+                        Status: USED (CHECKED-IN)
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-bold">
+                        <ShieldCheck size={13} />
+                        Status: CONFIRMED & VALID
+                      </span>
+                    )}
                     <span className="font-mono text-xs text-white/30 tracking-[4px] uppercase select-none hidden sm:inline">
                       |||||||||||||||||||
                     </span>
@@ -386,9 +425,9 @@ export default function ThankYouPage({
                         {copiedId ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
                       </button>
                     </div>
-                    <div className="mt-2 pt-2 border-t border-white/10 text-[10px] text-emerald-400 font-mono font-semibold flex items-center justify-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      Active for Gate Entry
+                    <div className={`mt-2 pt-2 border-t border-white/10 text-[10px] font-mono font-semibold flex items-center justify-center gap-1 ${isCancelled ? 'text-rose-400' : 'text-emerald-400'}`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${isCancelled ? 'bg-rose-400' : 'bg-emerald-400 animate-pulse'}`} />
+                      {isCancelled ? 'Pass Void / Cancelled' : isUsed ? 'Already Checked-In' : 'Active for Gate Entry'}
                     </div>
                   </div>
                 </div>

@@ -1,7 +1,7 @@
 import express from 'express'
 import mongoose from 'mongoose'
 import Coupon from '../models/Coupon.js'
-import Ticket from '../models/Ticket.js'
+import { validateAndCalculateCoupon, PaymentValidationError } from '../services/pricingService.js'
 
 const router = express.Router()
 
@@ -24,121 +24,33 @@ router.use((req, res, next) => {
 router.post('/validate', async (req, res) => {
   try {
     const { code, orderAmount = 0, eventType = 'adult', email = '' } = req.body || {}
-
-    if (!code || !code.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please enter a coupon code.',
-      })
-    }
-
-    const cleanCode = code.trim().toUpperCase()
-    const numericAmount = Math.max(0, Number(orderAmount) || 0)
-
-    const coupon = await Coupon.findOne({ code: cleanCode })
-
-    if (!coupon) {
-      return res.status(404).json({
-        success: false,
-        message: `Coupon "${cleanCode}" is invalid.`,
-      })
-    }
-
-    if (!coupon.isActive) {
-      return res.status(400).json({
-        success: false,
-        message: `Coupon "${cleanCode}" is currently inactive.`,
-      })
-    }
-
-    // Check expiry date
-    if (coupon.validTill && new Date() > new Date(coupon.validTill)) {
-      return res.status(400).json({
-        success: false,
-        message: `Coupon "${cleanCode}" has expired.`,
-      })
-    }
-
-    // Check usage limit
-    if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
-      return res.status(400).json({
-        success: false,
-        message: `Coupon "${cleanCode}" has reached its maximum usage limit.`,
-      })
-    }
-
-    // Check minimum order amount
-    if (coupon.minOrderAmount && numericAmount < coupon.minOrderAmount) {
-      return res.status(400).json({
-        success: false,
-        message: `Minimum purchase of ₹${coupon.minOrderAmount.toLocaleString('en-IN')} required for coupon "${cleanCode}".`,
-      })
-    }
-
-    // Check applicable event type
-    const eventKey = (eventType || 'all').toLowerCase()
-    const isEventApplicable =
-      coupon.applicableEvents.includes('all') || coupon.applicableEvents.includes(eventKey)
-
-    if (!isEventApplicable) {
-      return res.status(400).json({
-        success: false,
-        message: `Coupon "${cleanCode}" is not applicable for ${eventKey.toUpperCase()} passes.`,
-      })
-    }
-
-    // Check 1 use per customer email restriction (default true unless explicitly false)
-    const isOneUsePerEmail = coupon.oneUsePerEmail !== false
-    const cleanEmail = (email || '').trim().toLowerCase()
-
-    if (isOneUsePerEmail && cleanEmail) {
-      const priorTicket = await Ticket.findOne({
-        customerEmail: cleanEmail,
-        couponCode: cleanCode,
-      })
-      if (priorTicket) {
-        return res.status(400).json({
-          success: false,
-          message: `Coupon "${cleanCode}" has already been used once with this email (${cleanEmail}).`,
-        })
-      }
-    }
-
-    // Calculate Discount
-    let discountAmount = 0
-    if (coupon.discountType === 'percentage') {
-      discountAmount = Math.round((numericAmount * coupon.discountValue) / 100)
-      if (coupon.maxDiscount && discountAmount > coupon.maxDiscount) {
-        discountAmount = coupon.maxDiscount
-      }
-    } else {
-      // Flat discount
-      discountAmount = Math.min(coupon.discountValue, numericAmount)
-    }
-
-    const finalAmount = Math.max(0, numericAmount - discountAmount)
+    const result = await validateAndCalculateCoupon({
+      code,
+      orderAmount,
+      eventType,
+      customerEmail: email,
+      enforceMinimumFinalRupee: true,
+    })
 
     return res.json({
       success: true,
       valid: true,
-      coupon: {
-        code: coupon.code,
-        discountType: coupon.discountType,
-        discountValue: coupon.discountValue,
-        description: coupon.description,
-        applicableEvents: coupon.applicableEvents || ['all'],
-        minOrderAmount: coupon.minOrderAmount || 0,
-        maxDiscount: coupon.maxDiscount || null,
-      },
-      originalAmount: numericAmount,
-      discountAmount,
-      finalAmount,
+      coupon: result.coupon,
+      originalAmount: result.originalAmount,
+      discountAmount: result.discountAmount,
+      finalAmount: result.finalAmount,
       message:
-        coupon.discountType === 'percentage'
-          ? `🎉 Coupon "${coupon.code}" applied! ${coupon.discountValue}% discount (-₹${discountAmount.toLocaleString('en-IN')})`
-          : `🎉 Coupon "${coupon.code}" applied! Flat ₹${discountAmount.toLocaleString('en-IN')} discount`,
+        result.coupon.discountType === 'percentage'
+          ? `🎉 Coupon "${result.coupon.code}" applied! ${result.coupon.discountValue}% discount (-₹${result.discountAmount.toLocaleString('en-IN')})`
+          : `🎉 Coupon "${result.coupon.code}" applied! Flat ₹${result.discountAmount.toLocaleString('en-IN')} discount`,
     })
   } catch (error) {
+    if (error instanceof PaymentValidationError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      })
+    }
     console.error('[Coupon Validation Error]:', error)
     return res.status(500).json({
       success: false,

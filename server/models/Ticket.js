@@ -59,7 +59,8 @@ const ticketSchema = new mongoose.Schema(
     },
     paymentId: {
       type: String,
-      default: 'OFFLINE_OR_MANUAL',
+      default: null,
+      trim: true,
     },
     paymentMode: {
       type: String,
@@ -83,16 +84,42 @@ const ticketSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    cancellationReason: {
+      type: String,
+      default: null,
+    },
+    cancelledAt: {
+      type: Date,
+      default: null,
+    },
+    emailStatus: {
+      type: String,
+      enum: ['PENDING', 'SENDING', 'SENT', 'FAILED'],
+      default: 'PENDING',
+    },
+    emailMessageId: {
+      type: String,
+      default: null,
+    },
+    emailError: {
+      type: String,
+      default: null,
+    },
+    emailSentAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
   }
 )
 
-// Strict unique constraint: One ticket record per Razorpay order ID
+// Strict unique constraint: One ticket record per Razorpay order ID (explicit name prevents legacy index conflict)
 ticketSchema.index(
   { orderId: 1 },
   {
+    name: 'uniq_ticket_order_id',
     unique: true,
     partialFilterExpression: {
       orderId: { $type: 'string', $gt: '' },
@@ -100,16 +127,16 @@ ticketSchema.index(
   }
 )
 
-// Strict unique constraint: One ticket record per online Razorpay payment ID
+// Strict unique constraint: One ticket record per non-empty payment ID (MongoDB partial index safe)
 ticketSchema.index(
   { paymentId: 1 },
   {
+    name: 'uniq_ticket_payment_id',
     unique: true,
     partialFilterExpression: {
       paymentId: {
         $type: 'string',
         $gt: '',
-        $nin: ['OFFLINE_OR_MANUAL', 'NONE'],
       },
     },
   }

@@ -3,7 +3,7 @@ import { kidsActivities } from '../data/eventData'
 
 export default function KidsSection({ packages = [], onNavigateToDetail }) {
   const kidsPkg = (packages || []).find((p) => p.key === 'kids')
-  const kidsPrice = kidsPkg ? kidsPkg.price : 1000
+  const kidsPrice = kidsPkg ? Number(kidsPkg.price) : null
   const getIcon = (type) => {
     switch (type) {
       case 'palette': return <Palette size={18} className="text-neon-cyan shrink-0" />
@@ -74,7 +74,7 @@ export default function KidsSection({ packages = [], onNavigateToDetail }) {
               Pass Price
             </span>
             <div className="font-extrabold font-space text-3xl sm:text-4xl text-white mt-0.5">
-              ₹{kidsPrice.toLocaleString('en-IN')}
+              {kidsPrice !== null ? `₹${kidsPrice.toLocaleString('en-IN')}` : '...'}
             </div>
             <span className="text-[11px] text-white/40 font-mono mt-0.5 block">
               Admit 1+1 Family

@@ -3,6 +3,9 @@ import mongoose from 'mongoose'
 import Razorpay from 'razorpay'
 import Transaction from '../models/Transaction.js'
 import Ticket from '../models/Ticket.js'
+import Order from '../models/Order.js'
+import Package from '../models/Package.js'
+import Coupon from '../models/Coupon.js'
 
 const router = express.Router()
 
@@ -25,12 +28,13 @@ router.use((req, res, next) => {
 router.get('/', async (req, res) => {
   try {
     const limit = parseInt(req.query.limit) || 1000
-    // Multi-site filter: Only retrieve transactions belonging to VYBE Shillong
+    const knownKeys = await Package.distinct('key')
     const websiteFilter = {
       $or: [
         { ticketRef: { $ne: null } },
         { ticketId: { $type: 'string', $gt: '' } },
-        { eventType: { $in: ['adult', 'kids', 'vip'] } },
+        { orderId: { $type: 'string', $gt: '' } },
+        ...(knownKeys.length > 0 ? [{ eventType: { $in: knownKeys } }] : []),
       ],
     }
     const transactions = await Transaction.find(websiteFilter).sort({ createdAt: -1 }).limit(limit)
@@ -109,7 +113,7 @@ router.post('/:id/refund', async (req, res) => {
     const { refundReason = 'Refunded by Admin / Customer Request' } = req.body || {}
     const refundAmount = Number(tx.amount) || 0
 
-    // If it's a live Razorpay transaction, trigger Razorpay refund API
+    // If it's a live Razorpay transaction, process refund via Razorpay API first (fail-loud if rejected)
     if (
       tx.paymentGateway === 'Razorpay' &&
       tx.transactionId &&
@@ -118,16 +122,28 @@ router.post('/:id/refund', async (req, res) => {
     ) {
       const keyId = process.env.RAZORPAY_KEY_ID
       const keySecret = process.env.RAZORPAY_KEY_SECRET
-      if (keyId && keySecret && !keyId.includes('sample')) {
-        try {
-          const rzp = new Razorpay({ key_id: keyId, key_secret: keySecret })
-          await rzp.payments.refund(tx.transactionId, {
-            amount: Math.round(refundAmount * 100),
-            notes: { reason: refundReason },
+      if (!keyId || !keySecret || keyId.includes('sample')) {
+        return res.status(500).json({
+          success: false,
+          message: 'Razorpay credentials missing on server; cannot execute live refund.',
+        })
+      }
+
+      const rzp = new Razorpay({ key_id: keyId, key_secret: keySecret })
+      try {
+        await rzp.payments.refund(tx.transactionId, {
+          amount: Math.round(refundAmount * 100),
+          notes: { reason: refundReason },
+        })
+        console.log(`[Razorpay Refund]: Processed refund of ₹${refundAmount} for ${tx.transactionId}`)
+      } catch (rzpErr) {
+        // Verify whether the payment was already refunded on Razorpay Dashboard
+        const paymentState = await rzp.payments.fetch(tx.transactionId).catch(() => null)
+        if (!paymentState || paymentState.status !== 'refunded') {
+          return res.status(502).json({
+            success: false,
+            message: `Razorpay refund failed: ${rzpErr.error?.description || rzpErr.message}`,
           })
-          console.log(`[Razorpay Refund]: Processed refund of ₹${refundAmount} for ${tx.transactionId}`)
-        } catch (rzpErr) {
-          console.warn('[Razorpay Refund Warning]:', rzpErr.error?.description || rzpErr.message)
         }
       }
     }
@@ -138,19 +154,31 @@ router.post('/:id/refund', async (req, res) => {
     tx.failureReason = `Refunded: ${refundReason}`
     await tx.save()
 
-    // Invalidate and cancel Ticket at gate
+    // Invalidate and cancel Ticket at gate + release coupon slot + sync Order state
     if (tx.ticketId) {
-      const cancelledTicket = await Ticket.findOneAndUpdate(
-        { ticketId: tx.ticketId },
+      const previouslyActiveTicket = await Ticket.findOneAndUpdate(
+        { ticketId: tx.ticketId, status: { $ne: 'CANCELLED' } },
         {
-          status: 'CANCELLED',
-          cancellationReason: `Refunded ₹${refundAmount} (${refundReason})`,
-        },
-        { new: true }
+          $set: {
+            status: 'CANCELLED',
+            cancellationReason: `Refunded ₹${refundAmount} (${refundReason})`,
+            cancelledAt: new Date(),
+          },
+        }
       )
-      if (cancelledTicket) {
-        console.log(`[Refund] Ticket ${cancelledTicket.ticketId} marked as CANCELLED at gate`)
+      if (previouslyActiveTicket) {
+        if (previouslyActiveTicket.couponCode) {
+          await Coupon.findOneAndUpdate(
+            { code: previouslyActiveTicket.couponCode, usedCount: { $gt: 0 } },
+            { $inc: { usedCount: -1 } }
+          ).catch(() => {})
+        }
+        console.log(`[Refund] Ticket ${previouslyActiveTicket.ticketId} marked as CANCELLED at gate`)
       }
+    }
+
+    if (tx.orderId) {
+      await Order.updateOne({ orderId: tx.orderId }, { $set: { status: 'REFUNDED' } })
     }
 
     return res.json({

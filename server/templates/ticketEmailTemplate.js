@@ -38,12 +38,8 @@ export function generateTicketEmailHtml(ticket) {
   const quantity = Number(ticket.quantity) || 1
   const amountPaid = Number(ticket.amountPaid || 0).toLocaleString('en-IN')
 
-  const eventTimings = {
-    kids: '12:00 PM – 7:30 PM',
-    adult: '8:00 PM Onwards',
-    vip: '8:00 PM Onwards',
-  }
-  const timingText = eventTimings[eventTypeKey] || '8:00 PM Onwards'
+  const timingMatch = ticket.eventTitle ? ticket.eventTitle.match(/\(([^)]+)\)/) : null
+  const timingText = timingMatch?.[1] || (eventTypeKey === 'kids' ? '12:00 PM – 7:30 PM' : '8:00 PM Onwards')
 
   const passTitleDisplay = (() => {
     if (ticket.eventTitle) {

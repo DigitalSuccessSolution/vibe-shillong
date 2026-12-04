@@ -24,7 +24,6 @@ import AdultEventDetailPage from './pages/AdultEventDetailPage'
 import MyBookingsPage from './pages/MyBookingsPage'
 import ThankYouPage from './pages/ThankYouPage'
 import { API_BASE_URL, ADMIN_ROUTE_PATH } from './config/api'
-import { DEFAULT_PACKAGES } from './constants/packages'
 import { trackMetaPurchase } from './utils/metaPixel'
 
 export default function App() {
@@ -33,7 +32,7 @@ export default function App() {
   const [isBookingOpen, setIsBookingOpen] = useState(false)
   const [selectedPackageKey, setSelectedPackageKey] = useState('adult')
   const [initialCouponCode, setInitialCouponCode] = useState('')
-  const [packages, setPackages] = useState(DEFAULT_PACKAGES)
+  const [packages, setPackages] = useState([])
 
   // Fetch real-time dynamic packages & prices from MongoDB
   useEffect(() => {
@@ -269,6 +268,7 @@ export default function App() {
           setIsBookingOpen(false)
           setInitialCouponCode('')
         }}
+        packages={packages}
         selectedPackageKey={selectedPackageKey}
         initialCouponCode={initialCouponCode}
         onTicketGenerated={(ticket) => {
@@ -308,6 +308,7 @@ export default function App() {
       <TicketModal
         isOpen={Boolean(activeTicket) && currentRoute !== 'thank-you'}
         ticket={activeTicket}
+        packages={packages}
         autoDownload={autoDownloadTicket}
         onClose={() => {
           setActiveTicket(null)

@@ -3,7 +3,7 @@ import { adultHighlights } from '../data/eventData'
 
 export default function AdultSection({ packages = [], onNavigateToDetail }) {
   const adultPkg = (packages || []).find((p) => p.key === 'adult')
-  const adultPrice = adultPkg ? adultPkg.price : 1499
+  const adultPrice = adultPkg ? Number(adultPkg.price) : null
 
   const getAdultIcon = (label) => {
     switch (label) {
@@ -152,7 +152,7 @@ export default function AdultSection({ packages = [], onNavigateToDetail }) {
               Pass Price
             </span>
             <div className="font-extrabold font-space text-3xl sm:text-4xl text-white mt-0.5">
-              ₹{adultPrice.toLocaleString('en-IN')}
+              {adultPrice !== null ? `₹${adultPrice.toLocaleString('en-IN')}` : '...'}
             </div>
             <span className="text-[11px] text-white/40 font-mono mt-0.5 block">
               Single Adult Pass

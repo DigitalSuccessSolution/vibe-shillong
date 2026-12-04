@@ -56,25 +56,7 @@ export default function TransactionsPage({ ticketsList: propTickets = [] }) {
         setTransactionsList(data.transactions)
         if (data.metrics) setMetrics(data.metrics)
       } else {
-        // Fallback to /api/tickets if /api/transactions is warming up
-        const ticketRes = await fetch(`${API_BASE_URL}/api/tickets`)
-        const ticketData = await ticketRes.json()
-        if (ticketData.success && Array.isArray(ticketData.tickets)) {
-          const mapped = ticketData.tickets.map((t) => ({
-            transactionId: t.paymentId || `PAY_${t.ticketId}`,
-            orderId: t.orderId || '',
-            ticketId: t.ticketId,
-            customerName: t.customerName,
-            customerPhone: t.customerPhone,
-            customerEmail: t.customerEmail,
-            eventType: t.eventType,
-            amount: t.amountPaid,
-            paymentMode: t.paymentMode || 'Online UPI',
-            status: t.status === 'CANCELLED' ? 'REFUNDED' : 'SUCCESS',
-            createdAt: t.createdAt,
-          }))
-          setTransactionsList(mapped)
-        }
+        setTransactionsList([])
       }
     } catch (err) {
       console.error('Error fetching live transactions:', err)
@@ -170,7 +152,12 @@ export default function TransactionsPage({ ticketsList: propTickets = [] }) {
     setIsSubmittingOffline(true)
 
     const selectedPkg = packages.find((p) => p.key === offlineForm.eventType) || packages[0]
-    const unitPrice = Number(selectedPkg?.price) || 0
+    if (!selectedPkg) {
+      alert('No active packages available in database. Please create a package first.')
+      setIsSubmittingOffline(false)
+      return
+    }
+    const unitPrice = Number(selectedPkg.price) || 0
     const totalAmount = unitPrice * (Number(offlineForm.quantity) || 1)
 
     try {
@@ -181,7 +168,7 @@ export default function TransactionsPage({ ticketsList: propTickets = [] }) {
           customerName: offlineForm.customerName.trim(),
           customerPhone: offlineForm.customerPhone.trim(),
           customerEmail: offlineForm.customerEmail.trim(),
-          eventType: offlineForm.eventType,
+          eventType: selectedPkg.key,
           quantity: Number(offlineForm.quantity) || 1,
           amountPaid: totalAmount,
           paymentMode: offlineForm.paymentMode,
@@ -580,13 +567,12 @@ export default function TransactionsPage({ ticketsList: propTickets = [] }) {
                       {/* Amount Paid */}
                       <td className="py-3.5 px-4">
                         <span
-                          className={`font-space font-bold text-sm ${
-                            tx.status === 'REFUNDED'
+                          className={`font-space font-bold text-sm ${tx.status === 'REFUNDED'
                               ? 'text-amber-400 line-through'
                               : tx.status === 'FAILED'
-                              ? 'text-red-400'
-                              : 'text-emerald-400'
-                          }`}
+                                ? 'text-red-400'
+                                : 'text-emerald-400'
+                            }`}
                         >
                           ₹{Number(tx.amount || 0).toLocaleString('en-IN')}
                         </span>
@@ -821,52 +807,48 @@ export default function TransactionsPage({ ticketsList: propTickets = [] }) {
 
             <div className="space-y-4 text-xs">
               <div
-                className={`p-4 rounded-xl border flex items-center justify-between ${
-                  selectedTx.status === 'REFUNDED'
+                className={`p-4 rounded-xl border flex items-center justify-between ${selectedTx.status === 'REFUNDED'
                     ? 'bg-amber-500/10 border-amber-500/30'
                     : selectedTx.status === 'FAILED'
-                    ? 'bg-red-500/10 border-red-500/30'
-                    : 'bg-emerald-500/10 border-emerald-500/30'
-                }`}
+                      ? 'bg-red-500/10 border-red-500/30'
+                      : 'bg-emerald-500/10 border-emerald-500/30'
+                  }`}
               >
                 <div>
                   <span
-                    className={`text-[10px] uppercase font-bold block ${
-                      selectedTx.status === 'REFUNDED'
+                    className={`text-[10px] uppercase font-bold block ${selectedTx.status === 'REFUNDED'
                         ? 'text-amber-400/80'
                         : selectedTx.status === 'FAILED'
-                        ? 'text-red-400/80'
-                        : 'text-emerald-400/80'
-                    }`}
+                          ? 'text-red-400/80'
+                          : 'text-emerald-400/80'
+                      }`}
                   >
                     Amount Paid
                   </span>
                   <div
-                    className={`text-2xl font-bold font-space ${
-                      selectedTx.status === 'REFUNDED'
+                    className={`text-2xl font-bold font-space ${selectedTx.status === 'REFUNDED'
                         ? 'text-amber-300 line-through'
                         : selectedTx.status === 'FAILED'
-                        ? 'text-red-300'
-                        : 'text-emerald-300'
-                    }`}
+                          ? 'text-red-300'
+                          : 'text-emerald-300'
+                      }`}
                   >
                     ₹{Number(selectedTx.amount || selectedTx.amountPaid || 0).toLocaleString('en-IN')}
                   </div>
                 </div>
                 <span
-                  className={`px-3 py-1 rounded-full text-xs font-bold border ${
-                    selectedTx.status === 'REFUNDED'
+                  className={`px-3 py-1 rounded-full text-xs font-bold border ${selectedTx.status === 'REFUNDED'
                       ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                       : selectedTx.status === 'FAILED'
-                      ? 'bg-red-500/20 text-red-300 border-red-500/40'
-                      : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                  }`}
+                        ? 'bg-red-500/20 text-red-300 border-red-500/40'
+                        : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    }`}
                 >
                   {selectedTx.status === 'REFUNDED'
                     ? 'Refunded / Cancelled'
                     : selectedTx.status === 'FAILED'
-                    ? 'Payment Failed'
-                    : 'Payment Confirmed (Paid)'}
+                      ? 'Payment Failed'
+                      : 'Payment Confirmed (Paid)'}
                 </span>
               </div>
 

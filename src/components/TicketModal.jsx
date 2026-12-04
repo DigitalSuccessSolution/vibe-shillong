@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { CalendarDays, Download, MapPin, X, ShieldCheck, Clock, Ticket as TicketIcon, Loader2, CheckCircle2, XCircle } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 
-export default function TicketModal({ isOpen, onClose, ticket, autoDownload = false }) {
+export default function TicketModal({ isOpen, onClose, ticket, packages = [], autoDownload = false }) {
   const ticketRef = useRef(null)
   const [downloading, setDownloading] = useState(false)
 
@@ -106,13 +106,19 @@ export default function TicketModal({ isOpen, onClose, ticket, autoDownload = fa
   }
 
   const eventTypeKey = (ticket.eventType || 'adult').toLowerCase()
-  const currentTheme = passColors[eventTypeKey] || passColors.adult
+  const matchedPkg = (packages || []).find((p) => p.key?.toLowerCase() === eventTypeKey)
+  const themeKey = matchedPkg?.color === 'cyan' ? 'kids' : matchedPkg?.color === 'lime' ? 'vip' : matchedPkg?.color === 'pink' ? 'adult' : eventTypeKey
+  const currentTheme = passColors[themeKey] || passColors.adult
   const ticketIdDisplay = ticket.ticketId || 'NEON-VALID'
   const customerNameDisplay = ticket.customerName || 'Verified Attendee'
   const quantity = Number(ticket.quantity) || 1
 
   // Clean, professional pass title (no underscores or raw internal keys)
   const passTitleDisplay = (() => {
+    if (matchedPkg?.title) {
+      const upper = matchedPkg.title.trim().toUpperCase()
+      return upper.endsWith('PASS') ? upper : `${upper} PASS`
+    }
     if (ticket.eventTitle) {
       const stripped = ticket.eventTitle.replace(/\s*\([^)]*\)/g, '').replace(/[_-]+/g, ' ').trim()
       if (stripped.length > 0) {
@@ -131,12 +137,14 @@ export default function TicketModal({ isOpen, onClose, ticket, autoDownload = fa
   const isCancelled = rawStatus.includes('CANCEL') || rawStatus === 'VOID'
   const isUsed = rawStatus === 'USED'
 
-  const eventTimings = {
-    kids: '12:00 PM – 7:30 PM',
-    adult: '8:00 PM Onwards',
-    vip: '8:00 PM Onwards',
-  }
-  const timingDisplay = eventTimings[eventTypeKey] || '8:00 PM Onwards'
+  const timingDisplay = (() => {
+    if (matchedPkg?.timing) return matchedPkg.timing
+    if (ticket.eventTitle) {
+      const match = ticket.eventTitle.match(/\(([^)]+)\)/)
+      if (match && match[1]) return match[1]
+    }
+    return eventTypeKey === 'kids' ? '12:00 PM – 7:30 PM' : '8:00 PM Onwards'
+  })()
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/90 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto no-scrollbar">

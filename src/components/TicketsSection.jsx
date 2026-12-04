@@ -1,22 +1,43 @@
 import { useState, useEffect } from 'react'
 import { ArrowRight, Check, Sparkles } from 'lucide-react'
 import { API_BASE_URL } from '../config/api'
-import { DEFAULT_PACKAGES } from '../constants/packages'
 
-export default function TicketsSection({ onOpenBooking }) {
-  const [packages, setPackages] = useState(DEFAULT_PACKAGES)
+export default function TicketsSection({ packages: propPackages = [], onOpenBooking }) {
+  const [packages, setPackages] = useState(propPackages)
+  const [loading, setLoading] = useState(propPackages.length === 0)
+  const [error, setError] = useState('')
 
   useEffect(() => {
+    if (Array.isArray(propPackages) && propPackages.length > 0) {
+      setPackages(propPackages)
+      setLoading(false)
+      setError('')
+    }
+  }, [propPackages])
+
+  useEffect(() => {
+    let active = true
     fetch(`${API_BASE_URL}/api/packages`)
       .then((res) => res.json())
       .then((data) => {
-        if (data.success && Array.isArray(data.packages) && data.packages.length > 0) {
+        if (!active) return
+        if (data.success && Array.isArray(data.packages)) {
           setPackages(data.packages)
+          setError('')
+        } else {
+          setError(data.message || 'Unable to load passes.')
         }
       })
       .catch(() => {
-        // Keeps default packages smoothly
+        if (!active) return
+        setError((prev) => prev || 'Unable to load passes right now.')
       })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
   }, [])
 
   return (
@@ -32,8 +53,22 @@ export default function TicketsSection({ onOpenBooking }) {
       </div>
 
       {/* Ticket Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-7 items-stretch pt-3">
-        {packages.map((pkg) => {
+      {loading && packages.length === 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-7 items-stretch pt-3">
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              className="h-96 rounded-2xl border border-white/10 bg-white/[0.03] animate-pulse p-7"
+            />
+          ))}
+        </div>
+      ) : packages.length === 0 ? (
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center text-sm text-neon-muted">
+          {error || 'No passes are currently configured.'}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-7 items-stretch pt-3">
+          {packages.map((pkg) => {
           const color = (pkg.color || 'cyan').toLowerCase()
           const isPink = color === 'pink'
           const isLime = color === 'lime'
@@ -128,7 +163,8 @@ export default function TicketsSection({ onOpenBooking }) {
             </article>
           )
         })}
-      </div>
+        </div>
+      )}
     </section>
   )
 }

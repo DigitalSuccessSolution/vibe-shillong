@@ -23,9 +23,17 @@ const PORT = process.env.PORT || 5000
 // Connect to MongoDB
 connectDB()
 
-// Middleware
+// Middleware (preserve raw HTTP bytes for strict Razorpay webhook HMAC verification)
 app.use(cors())
-app.use(express.json())
+app.use(
+  express.json({
+    verify: (req, _res, buf) => {
+      if (req.originalUrl && req.originalUrl.includes('/webhook')) {
+        req.rawBody = buf
+      }
+    },
+  })
+)
 
 // Health check
 app.get('/api/health', (req, res) => {

@@ -26,8 +26,8 @@ export default function AdultEventDetailPage({ packages = [], onOpenBooking, onN
 
   const adultPkg = (packages || []).find((p) => p.key === 'adult')
   const vipPkg = (packages || []).find((p) => p.key === 'vip')
-  const adultPrice = adultPkg ? adultPkg.price : 1499
-  const vipPrice = vipPkg ? vipPkg.price : 3500
+  const adultPrice = adultPkg ? Number(adultPkg.price) : null
+  const vipPrice = vipPkg ? Number(vipPkg.price) : null
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -157,7 +157,7 @@ export default function AdultEventDetailPage({ packages = [], onOpenBooking, onN
                 Limited Passes Available • Instant E-Pass
               </div>
               <div className="text-lg sm:text-xl font-bold font-space text-white">
-                Adult Nightclub Entry: ₹{adultPrice.toLocaleString('en-IN')}
+                Adult Nightclub Entry: {adultPrice !== null ? `₹${adultPrice.toLocaleString('en-IN')}` : '...'}
               </div>
             </div>
           </div>
@@ -295,7 +295,7 @@ export default function AdultEventDetailPage({ packages = [], onOpenBooking, onN
               </p>
             </div>
             <div className="flex items-center justify-between pt-2">
-              <span className="text-2xl font-bold font-space text-white">₹{adultPrice.toLocaleString('en-IN')}</span>
+              <span className="text-2xl font-bold font-space text-white">{adultPrice !== null ? `₹${adultPrice.toLocaleString('en-IN')}` : '...'}</span>
               <button
                 onClick={() => onOpenBooking('adult')}
                 className="px-6 py-2.5 rounded-lg bg-neon-pink text-[#080612] text-xs font-bold hover:opacity-90 transition-all cursor-pointer"
@@ -317,7 +317,7 @@ export default function AdultEventDetailPage({ packages = [], onOpenBooking, onN
               </p>
             </div>
             <div className="flex items-center justify-between pt-2">
-              <span className="text-2xl font-bold font-space text-white">₹{vipPrice.toLocaleString('en-IN')}</span>
+              <span className="text-2xl font-bold font-space text-white">{vipPrice !== null ? `₹${vipPrice.toLocaleString('en-IN')}` : '...'}</span>
               <button
                 onClick={() => onOpenBooking('vip')}
                 className="px-6 py-2.5 rounded-lg bg-neon-lime text-[#080612] text-xs font-bold hover:opacity-90 transition-all cursor-pointer"
@@ -338,7 +338,7 @@ export default function AdultEventDetailPage({ packages = [], onOpenBooking, onN
       <aside aria-label="Mobile booking action" className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#07040e]/95 backdrop-blur-xl border-t border-white/10 px-5 py-3 flex items-center justify-between shadow-[0_-8px_30px_rgba(0,0,0,0.8)]">
         <div>
           <span className="text-[10px] uppercase font-mono tracking-wider text-white/60 block">Passes from</span>
-          <span className="text-xl font-bold font-space text-white">₹{adultPrice.toLocaleString('en-IN')}</span>
+          <span className="text-xl font-bold font-space text-white">{adultPrice !== null ? `₹${adultPrice.toLocaleString('en-IN')}` : '...'}</span>
         </div>
         <button
           onClick={() => onOpenBooking('adult')}

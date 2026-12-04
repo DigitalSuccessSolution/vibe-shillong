@@ -1,14 +1,16 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { ArrowRight, CalendarDays, Check, ChevronDown, MapPin, Phone, QrCode, Tag, Sparkles, AlertCircle, Lock, Ticket, Percent } from 'lucide-react'
 import { API_BASE_URL } from '../config/api'
-import { DEFAULT_PACKAGES } from '../constants/packages'
 import { RazorpayBadge } from './BookingDrawer'
 import { trackMetaInitiateCheckout, trackMetaPurchase } from '../utils/metaPixel'
 
 export default function BookingSection({ onTicketGenerated }) {
   const [loading, setLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
-  const [packages, setPackages] = useState(DEFAULT_PACKAGES)
+  const isSubmittingRef = useRef(false)
+  const verifiedTxRef = useRef(new Set())
+  const [packages, setPackages] = useState([])
+  const [packagesLoading, setPackagesLoading] = useState(true)
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -37,18 +39,25 @@ export default function BookingSection({ onTicketGenerated }) {
   }, [])
 
   const eventKey = formData.event === 'both' ? 'vip' : formData.event
-  const selectedPkg = packages.find((p) => p.key === eventKey) || packages[0]
-  const pricePerTicket = Number(selectedPkg?.price) || 1499
+  const selectedPkg = packages.find((p) => p.key === eventKey) || packages[0] || null
+  const resolvedEventKey = selectedPkg?.key || eventKey
+  const pricePerTicket = selectedPkg ? Number(selectedPkg.price) || 0 : 0
   const totalAmount = pricePerTicket * (Number(formData.quantity) || 1)
   const discountAmount = appliedCoupon ? Number(appliedCoupon.discountAmount) || 0 : 0
   const finalPayable = Math.max(0, totalAmount - discountAmount)
+
+  useEffect(() => {
+    if (packages.length > 0 && !packages.some((p) => p.key === eventKey)) {
+      setFormData((prev) => ({ ...prev, event: packages[0].key }))
+    }
+  }, [packages, eventKey])
 
   // Validate applied coupon whenever event tier or total amount changes!
   useEffect(() => {
     if (!appliedCoupon) return
 
     const allowed = appliedCoupon.applicableEvents || ['all']
-    const currentEvent = (eventKey || 'adult').toLowerCase()
+    const currentEvent = (resolvedEventKey || '').toLowerCase()
     const isEventAllowed = allowed.includes('all') || allowed.includes(currentEvent)
 
     // 1. If user switched to an event tier this coupon is NOT allowed for:
@@ -69,15 +78,20 @@ export default function BookingSection({ onTicketGenerated }) {
       return
     }
 
-    // 3. Recalculate discount if quantity or package changes
+    // 3. Recalculate discount & enforce ₹1 Razorpay floor when quantity or package changes
     if (appliedCoupon.discountType === 'percentage') {
       let recalculated = Math.round((totalAmount * appliedCoupon.discountValue) / 100)
       if (appliedCoupon.maxDiscount && recalculated > appliedCoupon.maxDiscount) {
         recalculated = appliedCoupon.maxDiscount
       }
-      setAppliedCoupon((prev) => (prev ? { ...prev, discountAmount: recalculated } : null))
+      const capped = totalAmount >= 1 ? Math.min(recalculated, Math.max(0, totalAmount - 1)) : 0
+      setAppliedCoupon((prev) => (prev ? { ...prev, discountAmount: capped } : null))
+    } else {
+      const flatVal = Number(appliedCoupon.discountValue) || 0
+      const capped = totalAmount >= 1 ? Math.min(flatVal, Math.max(0, totalAmount - 1)) : 0
+      setAppliedCoupon((prev) => (prev ? { ...prev, discountAmount: capped } : null))
     }
-  }, [eventKey, totalAmount])
+  }, [resolvedEventKey, totalAmount])
 
   const handleApplyCoupon = async (codeOverride) => {
     const raw = typeof codeOverride === 'string' ? codeOverride : couponInput
@@ -130,24 +144,67 @@ export default function BookingSection({ onTicketGenerated }) {
   }
 
   useEffect(() => {
+    let active = true
     fetch(`${API_BASE_URL}/api/packages`)
       .then((res) => res.json())
       .then((data) => {
-        if (data.success && Array.isArray(data.packages) && data.packages.length > 0) {
+        if (!active) return
+        if (data.success && Array.isArray(data.packages)) {
           setPackages(data.packages)
         }
       })
       .catch((err) => console.error('Packages fetch error:', err))
+      .finally(() => {
+        if (active) setPackagesLoading(false)
+      })
+    return () => {
+      active = false
+    }
   }, [])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (isSubmittingRef.current || loading) return
+    isSubmittingRef.current = true
     setLoading(true)
     setErrorMessage('')
 
+    const cleanName = (formData.name || '').trim()
+    const cleanEmail = (formData.email || '').trim().toLowerCase()
+    const phoneDigits = (formData.phone || '').replace(/\D/g, '')
+
+    if (!cleanName) {
+      setErrorMessage('Please enter your full name.')
+      isSubmittingRef.current = false
+      setLoading(false)
+      return
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMessage('Please enter a valid email address.')
+      isSubmittingRef.current = false
+      setLoading(false)
+      return
+    }
+    if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+      setErrorMessage('Please enter a valid 10-digit mobile number.')
+      isSubmittingRef.current = false
+      setLoading(false)
+      return
+    }
+
     const eventKey = formData.event === 'both' ? 'vip' : formData.event
-    const selectedPkg = packages.find((p) => p.key === eventKey) || packages[0]
-    const pricePerTicket = Number(selectedPkg?.price) || 1499
+    const selectedPkg = packages.find((p) => p.key === eventKey) || packages[0] || null
+    if (!selectedPkg || selectedPkg.soldOut) {
+      setErrorMessage(
+        selectedPkg?.soldOut
+          ? 'This pass tier is currently sold out.'
+          : 'Passes are currently unavailable. Please refresh the page.'
+      )
+      isSubmittingRef.current = false
+      setLoading(false)
+      return
+    }
+    const pricePerTicket = Number(selectedPkg.price) || 0
     const totalAmount = pricePerTicket * (Number(formData.quantity) || 1)
 
     try {
@@ -157,9 +214,9 @@ export default function BookingSection({ onTicketGenerated }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           amount: totalAmount,
-          eventType: eventKey,
-          customerName: formData.name.trim(),
-          customerEmail: (formData.email || '').trim().toLowerCase(),
+          eventType: selectedPkg.key,
+          customerName: cleanName,
+          customerEmail: cleanEmail,
           customerPhone: formData.phone.trim(),
           quantity: formData.quantity,
           couponCode: appliedCoupon?.code || '',
@@ -169,6 +226,7 @@ export default function BookingSection({ onTicketGenerated }) {
 
       if (!orderData.success) {
         setErrorMessage(orderData.message || 'Payment initiation failed. Please contact event support.')
+        isSubmittingRef.current = false
         setLoading(false)
         return
       }
@@ -176,13 +234,14 @@ export default function BookingSection({ onTicketGenerated }) {
       // Track Meta Pixel InitiateCheckout Event
       trackMetaInitiateCheckout({
         value: finalPayable,
-        contentName: selectedPkg?.title || eventKey,
-        eventKey: eventKey,
+        contentName: selectedPkg.title || selectedPkg.key,
+        eventKey: selectedPkg.key,
         quantity: formData.quantity,
       })
 
       if (!window.Razorpay) {
         setErrorMessage('Razorpay payment gateway failed to load. Please check your internet connection.')
+        isSubmittingRef.current = false
         setLoading(false)
         return
       }
@@ -193,16 +252,20 @@ export default function BookingSection({ onTicketGenerated }) {
         amount: orderData.amount,
         currency: orderData.currency || 'INR',
         name: 'VIBE Shillong',
-        description: `${selectedPkg.title} (Qty: ${formData.quantity})`,
+        description: `${selectedPkg.title || eventKey} (Qty: ${formData.quantity})`,
         image: '/logo.jpeg',
         order_id: orderData.orderId,
         prefill: {
-          name: formData.name,
-          email: formData.email,
-          contact: formData.phone,
+          name: cleanName,
+          email: cleanEmail,
+          contact: formData.phone.trim(),
         },
         theme: { color: '#ff35c4' },
         handler: async function (response) {
+          const txKey = response.razorpay_payment_id || response.razorpay_order_id
+          if (txKey && verifiedTxRef.current.has(txKey)) return
+          if (txKey) verifiedTxRef.current.add(txKey)
+
           setLoading(true)
           try {
             // 3. Strictly verify payment on server & save in MongoDB Atlas
@@ -213,10 +276,10 @@ export default function BookingSection({ onTicketGenerated }) {
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
-                customerName: formData.name.trim(),
+                customerName: cleanName,
                 customerPhone: formData.phone.trim(),
-                customerEmail: (formData.email || '').trim().toLowerCase(),
-                eventType: eventKey,
+                customerEmail: cleanEmail,
+                eventType: selectedPkg.key,
                 quantity: formData.quantity,
                 amountPaid: finalPayable,
                 originalAmount: totalAmount,
@@ -228,24 +291,28 @@ export default function BookingSection({ onTicketGenerated }) {
 
             if (verifyData.success && verifyData.ticket) {
               trackMetaPurchase({
-                value: finalPayable,
-                contentName: selectedPkg?.title || eventKey,
+                value: verifyData.ticket.amountPaid ?? finalPayable,
+                contentName: selectedPkg.title || selectedPkg.key,
                 ticketId: verifyData.ticket.ticketId,
-                eventKey: eventKey,
-                quantity: formData.quantity,
+                eventKey: selectedPkg.key,
+                quantity: verifyData.ticket.quantity || formData.quantity,
               })
               if (onTicketGenerated) onTicketGenerated(verifyData.ticket)
             } else {
+              if (txKey) verifiedTxRef.current.delete(txKey)
               setErrorMessage(verifyData.message || 'Payment verification failed.')
             }
           } catch (err) {
+            if (txKey) verifiedTxRef.current.delete(txKey)
             setErrorMessage('Network error during verification: ' + err.message)
           } finally {
+            isSubmittingRef.current = false
             setLoading(false)
           }
         },
         modal: {
           ondismiss: function () {
+            isSubmittingRef.current = false
             setLoading(false)
           },
         },
@@ -254,11 +321,13 @@ export default function BookingSection({ onTicketGenerated }) {
       const rzp = new window.Razorpay(options)
       rzp.on('payment.failed', function (response) {
         setErrorMessage(`Payment declined: ${response.error?.description || 'Transaction failed'}`)
+        isSubmittingRef.current = false
         setLoading(false)
       })
       rzp.open()
     } catch (err) {
       setErrorMessage('Server connection error: ' + err.message)
+      isSubmittingRef.current = false
       setLoading(false)
     }
   }
@@ -372,21 +441,28 @@ export default function BookingSection({ onTicketGenerated }) {
               <div className="relative">
                 <select
                   required
+                  disabled={packages.length === 0}
                   value={formData.event}
                   onChange={(e) => setFormData({ ...formData, event: e.target.value })}
-                  className="w-full px-4 py-3 bg-black/50 border border-white/15 rounded-xl text-white text-sm focus:outline-none focus:border-neon-pink focus:ring-1 focus:ring-neon-pink/50 transition-all appearance-none cursor-pointer pr-10"
+                  className="w-full px-4 py-3 bg-black/50 border border-white/15 rounded-xl text-white text-sm focus:outline-none focus:border-neon-pink focus:ring-1 focus:ring-neon-pink/50 transition-all appearance-none cursor-pointer pr-10 disabled:opacity-50"
                 >
-                  {packages.map((pkg) => (
-                    <option
-                      key={pkg.key}
-                      value={pkg.key}
-                      disabled={pkg.soldOut}
-                      className="bg-[#120a22] text-white"
-                    >
-                      {pkg.title} (₹{Number(pkg.price).toLocaleString('en-IN')}){' '}
-                      {pkg.soldOut ? '— SOLD OUT' : ''}
+                  {packages.length === 0 ? (
+                    <option value="" className="bg-[#120a22] text-white">
+                      {packagesLoading ? 'Loading passes...' : 'No passes configured'}
                     </option>
-                  ))}
+                  ) : (
+                    packages.map((pkg) => (
+                      <option
+                        key={pkg.key}
+                        value={pkg.key}
+                        disabled={pkg.soldOut}
+                        className="bg-[#120a22] text-white"
+                      >
+                        {pkg.title} (₹{Number(pkg.price).toLocaleString('en-IN')}){' '}
+                        {pkg.soldOut ? '— SOLD OUT' : ''}
+                      </option>
+                    ))
+                  )}
                 </select>
                 <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-white/50">
                   <ChevronDown size={18} />
@@ -462,7 +538,7 @@ export default function BookingSection({ onTicketGenerated }) {
                   {(() => {
                     const relevant = publicCoupons.find((c) => {
                       const allowed = c.applicableEvents || ['all']
-                      const current = (eventKey || 'adult').toLowerCase()
+                      const current = (resolvedEventKey || '').toLowerCase()
                       return allowed.includes('all') || allowed.includes(current)
                     })
                     if (!relevant) return null
@@ -539,11 +615,17 @@ export default function BookingSection({ onTicketGenerated }) {
             <div className="mt-3 space-y-2">
               <button
                 type="submit"
-                disabled={loading}
-                className="w-full inline-flex items-center justify-center gap-2 px-6 py-4 rounded-xl text-sm font-extrabold uppercase tracking-wider bg-[#0c83eb] hover:bg-[#0a74d4] text-white active:scale-[0.99] transition-all cursor-pointer shadow-[0_4px_16px_rgba(12,131,235,0.25)]"
+                disabled={loading || !selectedPkg || selectedPkg.soldOut}
+                className="w-full inline-flex items-center justify-center gap-2 px-6 py-4 rounded-xl text-sm font-extrabold uppercase tracking-wider bg-[#0c83eb] hover:bg-[#0a74d4] text-white active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_4px_16px_rgba(12,131,235,0.25)]"
               >
                 {loading ? (
                   'Processing & Generating Pass...'
+                ) : packagesLoading && !selectedPkg ? (
+                  'Loading Passes...'
+                ) : !selectedPkg ? (
+                  'Passes Unavailable'
+                ) : selectedPkg.soldOut ? (
+                  'This Pass Tier is Sold Out'
                 ) : (
                   <>
                     <Lock size={16} />

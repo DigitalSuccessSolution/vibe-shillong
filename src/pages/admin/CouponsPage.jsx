@@ -15,11 +15,10 @@ import {
   Pencil,
 } from 'lucide-react'
 import { API_BASE_URL } from '../../config/api'
-import { DEFAULT_PACKAGES } from '../../constants/packages'
 
 export default function CouponsPage() {
   const [coupons, setCoupons] = useState([])
-  const [packages, setPackages] = useState(DEFAULT_PACKAGES)
+  const [packages, setPackages] = useState([])
   const [loading, setLoading] = useState(true)
   const [copiedCode, setCopiedCode] = useState(null)
   const [statusMessage, setStatusMessage] = useState('')
@@ -93,7 +92,7 @@ export default function CouponsPage() {
     try {
       const res = await fetch(`${API_BASE_URL}/api/packages`)
       const data = await res.json()
-      if (data.success && Array.isArray(data.packages) && data.packages.length > 0) {
+      if (data.success && Array.isArray(data.packages)) {
         setPackages(data.packages)
       }
     } catch (err) {

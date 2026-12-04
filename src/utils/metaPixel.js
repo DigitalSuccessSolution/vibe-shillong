@@ -66,11 +66,24 @@ export const trackMetaPurchase = ({
   eventKey = 'adult',
   quantity = 1,
 }) => {
+  const storageKey = ticketId ? `meta_purchased_${ticketId}` : ''
   if (ticketId && trackedPurchases.has(ticketId)) {
-    return // Already tracked for this ticket
+    return
   }
+  try {
+    if (storageKey && typeof sessionStorage !== 'undefined' && sessionStorage.getItem(storageKey)) {
+      trackedPurchases.add(ticketId)
+      return
+    }
+  } catch {}
+
   if (ticketId) {
     trackedPurchases.add(ticketId)
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(storageKey, '1')
+      }
+    } catch {}
   }
 
   trackMetaEvent('Purchase', {

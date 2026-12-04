@@ -1,7 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { X, Check, Lock, Minus, Plus, ShieldCheck, Sparkles, AlertCircle, Tag, Ticket, Percent } from 'lucide-react'
 import { API_BASE_URL } from '../config/api'
-import { DEFAULT_PACKAGES } from '../constants/packages'
 import { useAuth, GoogleIcon } from '../context/AuthContext'
 import { trackMetaInitiateCheckout, trackMetaPurchase } from '../utils/metaPixel'
 
@@ -21,14 +20,18 @@ export function RazorpayBadge({ className = '' }) {
 export default function BookingDrawer({
   isOpen,
   onClose,
+  packages: propPackages = [],
   selectedPackageKey = 'adult',
   initialCouponCode = '',
   onTicketGenerated,
 }) {
   const { user, loginWithGoogle } = useAuth()
-  const [packages, setPackages] = useState(DEFAULT_PACKAGES)
+  const [packages, setPackages] = useState(propPackages)
+  const [packagesLoading, setPackagesLoading] = useState(propPackages.length === 0)
   const [loading, setLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
+  const isSubmittingRef = useRef(false)
+  const verifiedTxRef = useRef(new Set())
 
   const [formData, setFormData] = useState({
     name: user?.name || '',
@@ -66,35 +69,53 @@ export default function BookingDrawer({
 
       const targetEvent = (selectedPackageKey || 'adult').toLowerCase()
       const pkg = packages.find((p) => p.key === targetEvent) || packages[0]
-      const price = Number(pkg?.price) || 1499
+      const price = Number(pkg?.price ?? 0)
 
       setFormData({
         name: user?.name || '',
         email: user?.email || '',
         phone: '',
-        event: targetEvent,
+        event: pkg?.key || targetEvent,
         quantity: 1,
       })
 
       if (initialCouponCode) {
-        setCouponInput(initialCouponCode)
-        handleApplyCoupon(initialCouponCode, targetEvent, price)
+        const cleanInit = initialCouponCode.trim().toUpperCase()
+        setCouponInput(cleanInit)
+        if (pkg && price > 0) {
+          handleApplyCoupon(cleanInit, pkg.key, price)
+        }
       } else {
         setCouponInput('')
       }
     }
   }, [isOpen, selectedPackageKey, user, initialCouponCode])
 
-  // Fetch live packages from database
+  // Sync packages passed from App shell & fetch latest packages from database
   useEffect(() => {
+    if (Array.isArray(propPackages) && propPackages.length > 0) {
+      setPackages(propPackages)
+      setPackagesLoading(false)
+    }
+  }, [propPackages])
+
+  useEffect(() => {
+    let active = true
     fetch(`${API_BASE_URL}/api/packages`)
       .then((res) => res.json())
       .then((data) => {
-        if (data.success && Array.isArray(data.packages) && data.packages.length > 0) {
+        if (!active) return
+        if (data.success && Array.isArray(data.packages)) {
           setPackages(data.packages)
         }
       })
       .catch((err) => console.error('Packages fetch error in drawer:', err))
+      .finally(() => {
+        if (active) setPackagesLoading(false)
+      })
+    return () => {
+      active = false
+    }
   }, [])
 
   // Manage body scroll and Escape key
@@ -115,19 +136,45 @@ export default function BookingDrawer({
   }, [isOpen, onClose])
 
   // Calculate live pricing
-  const selectedPkg = packages.find((p) => p.key === formData.event) || packages[0] || {}
-  const pricePerTicket = Number(selectedPkg.price) || 0
+  const selectedPkg = packages.find((p) => p.key === formData.event) || packages[0] || null
+  const resolvedEventKey = selectedPkg?.key || formData.event
+  const pricePerTicket = selectedPkg ? Number(selectedPkg.price) || 0 : 0
   const quantity = Math.max(1, Number(formData.quantity) || 1)
   const totalAmount = pricePerTicket * quantity
   const discountAmount = appliedCoupon ? Number(appliedCoupon.discountAmount) || 0 : 0
   const finalPayable = Math.max(0, totalAmount - discountAmount)
 
-  // Validate applied coupon whenever event tier or total amount changes!
+  useEffect(() => {
+    if (packages.length > 0 && !packages.some((p) => p.key === formData.event)) {
+      const preferred =
+        packages.find((p) => p.key === (selectedPackageKey || '').toLowerCase()) || packages[0]
+      if (preferred?.key) {
+        setFormData((prev) => ({ ...prev, event: preferred.key }))
+      }
+    }
+  }, [packages, formData.event, selectedPackageKey])
+
+  useEffect(() => {
+    // Auto-apply deep-linked promo code once packages finish loading
+    if (
+      isOpen &&
+      initialCouponCode &&
+      !appliedCoupon &&
+      !couponError &&
+      !isApplyingCoupon &&
+      selectedPkg &&
+      pricePerTicket > 0 &&
+      couponInput === initialCouponCode.trim().toUpperCase()
+    ) {
+      handleApplyCoupon(initialCouponCode, selectedPkg.key, totalAmount)
+    }
+  }, [isOpen, packages, selectedPkg?.key, pricePerTicket, initialCouponCode])
+
   useEffect(() => {
     if (!isOpen || !appliedCoupon) return
 
     const allowed = (appliedCoupon.applicableEvents || ['all']).map((e) => String(e).toLowerCase())
-    const currentEvent = (formData.event || selectedPackageKey || 'adult').toLowerCase()
+    const currentEvent = (resolvedEventKey || '').toLowerCase()
     const isEventAllowed = allowed.includes('all') || allowed.includes(currentEvent)
 
     // 1. If user switched to an event tier this coupon is NOT allowed for:
@@ -148,27 +195,32 @@ export default function BookingDrawer({
       return
     }
 
-    // 3. If still valid, recalculate discount
+    // 3. If still valid, recalculate discount & enforce ₹1 Razorpay floor
     if (appliedCoupon.discountType === 'percentage') {
       let recalculated = Math.round((totalAmount * appliedCoupon.discountValue) / 100)
       if (appliedCoupon.maxDiscount && recalculated > appliedCoupon.maxDiscount) {
         recalculated = appliedCoupon.maxDiscount
       }
-      setAppliedCoupon((prev) => (prev ? { ...prev, discountAmount: recalculated } : null))
+      const capped = totalAmount >= 1 ? Math.min(recalculated, Math.max(0, totalAmount - 1)) : 0
+      setAppliedCoupon((prev) => (prev ? { ...prev, discountAmount: capped } : null))
+    } else {
+      const flatVal = Number(appliedCoupon.discountValue) || 0
+      const capped = totalAmount >= 1 ? Math.min(flatVal, Math.max(0, totalAmount - 1)) : 0
+      setAppliedCoupon((prev) => (prev ? { ...prev, discountAmount: capped } : null))
     }
-  }, [formData.event, totalAmount, isOpen])
+  }, [resolvedEventKey, totalAmount, isOpen])
 
   const handleApplyCoupon = async (codeOverride, eventOverride, amountOverride) => {
     const raw = typeof codeOverride === 'string' ? codeOverride : couponInput
     const clean = (raw || '').trim().toUpperCase()
     if (!clean) return
 
-    const effectiveEvent = (eventOverride || formData.event || selectedPackageKey || 'adult').toLowerCase()
+    const effectiveEvent = (eventOverride || resolvedEventKey || '').toLowerCase()
 
     let effectiveAmount = amountOverride
     if (effectiveAmount === undefined) {
       const pkg = packages.find((p) => p.key === effectiveEvent) || packages[0]
-      const price = Number(pkg?.price) || 1499
+      const price = Number(pkg?.price ?? 0)
       effectiveAmount = price * (Number(formData.quantity) || 1)
     }
 
@@ -219,12 +271,26 @@ export default function BookingDrawer({
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (isSubmittingRef.current || loading) return
+    isSubmittingRef.current = true
     setLoading(true)
     setErrorMessage('')
+
+    if (!selectedPkg || selectedPkg.soldOut) {
+      setErrorMessage(
+        selectedPkg?.soldOut
+          ? 'This pass tier is currently sold out.'
+          : 'Passes are still loading or unavailable. Please try again.'
+      )
+      isSubmittingRef.current = false
+      setLoading(false)
+      return
+    }
 
     // 1. Full Name check
     if (!formData.name || !formData.name.trim()) {
       setErrorMessage('Please enter your full name.')
+      isSubmittingRef.current = false
       setLoading(false)
       return
     }
@@ -233,6 +299,7 @@ export default function BookingDrawer({
     const cleanPhone = (formData.phone || '').replace(/\D/g, '')
     if (!cleanPhone || cleanPhone.length !== 10) {
       setErrorMessage('Please enter a valid 10-digit mobile number.')
+      isSubmittingRef.current = false
       setLoading(false)
       return
     }
@@ -242,6 +309,7 @@ export default function BookingDrawer({
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!rawEmail || !emailRegex.test(rawEmail)) {
       setErrorMessage('Please enter a valid email address to receive your official E-Pass.')
+      isSubmittingRef.current = false
       setLoading(false)
       return
     }
@@ -257,7 +325,7 @@ export default function BookingDrawer({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           amount: totalAmount,
-          eventType: formData.event,
+          eventType: selectedPkg.key,
           customerName: verifiedName,
           customerEmail: verifiedEmail,
           customerPhone: fullPhone,
@@ -269,6 +337,7 @@ export default function BookingDrawer({
 
       if (!orderData.success) {
         setErrorMessage(orderData.message || 'Payment initiation failed. Please check your internet connection.')
+        isSubmittingRef.current = false
         setLoading(false)
         return
       }
@@ -276,61 +345,14 @@ export default function BookingDrawer({
       // Track Meta Pixel InitiateCheckout Event
       trackMetaInitiateCheckout({
         value: finalPayable,
-        contentName: selectedPkg?.title || formData.event,
-        eventKey: formData.event,
+        contentName: selectedPkg.title || selectedPkg.key,
+        eventKey: selectedPkg.key,
         quantity: quantity,
       })
 
-      // If in sandbox mode (sample/test credentials), simulate successful test checkout & verify
-      if (orderData.sandbox) {
-        setTimeout(async () => {
-          try {
-            const fakePaymentId = `pay_test_${Date.now().toString(36)}`
-            const verifyRes = await fetch(`${API_BASE_URL}/api/tickets/verify-payment`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                razorpay_order_id: orderData.orderId,
-                razorpay_payment_id: fakePaymentId,
-                razorpay_signature: 'sandbox_verified',
-                customerName: verifiedName,
-                customerPhone: fullPhone,
-                customerEmail: verifiedEmail,
-                eventType: formData.event,
-                quantity: quantity,
-                amountPaid: finalPayable,
-                originalAmount: totalAmount,
-                discountAmount: discountAmount,
-                couponCode: appliedCoupon?.code || null,
-              }),
-            })
-            const verifyData = await verifyRes.json()
-
-            if (verifyData.success && verifyData.ticket) {
-              // Trigger Meta Pixel Purchase Event
-              trackMetaPurchase({
-                value: finalPayable,
-                contentName: selectedPkg?.title || formData.event,
-                ticketId: verifyData.ticket.ticketId,
-                eventKey: formData.event,
-                quantity: quantity,
-              })
-              onClose()
-              if (onTicketGenerated) onTicketGenerated(verifyData.ticket)
-            } else {
-              setErrorMessage(verifyData.message || 'Payment verification failed.')
-            }
-          } catch (err) {
-            setErrorMessage('Verification server error: ' + err.message)
-          } finally {
-            setLoading(false)
-          }
-        }, 800)
-        return
-      }
-
       if (!window.Razorpay) {
         setErrorMessage('Razorpay payment gateway failed to load. Please disable ad-blockers and retry.')
+        isSubmittingRef.current = false
         setLoading(false)
         return
       }
@@ -341,7 +363,7 @@ export default function BookingDrawer({
         amount: orderData.amount,
         currency: orderData.currency || 'INR',
         name: 'VIBE Shillong',
-        description: `${selectedPkg.title} (Qty: ${quantity})`,
+        description: `${selectedPkg.title || formData.event} (Qty: ${quantity})`,
         image: '/logo.jpeg',
         order_id: orderData.orderId,
         prefill: {
@@ -351,6 +373,10 @@ export default function BookingDrawer({
         },
         theme: { color: '#0c83eb' },
         handler: async function (response) {
+          const txKey = response.razorpay_payment_id || response.razorpay_order_id
+          if (txKey && verifiedTxRef.current.has(txKey)) return
+          if (txKey) verifiedTxRef.current.add(txKey)
+
           setLoading(true)
           try {
             // 3. Strictly verify payment on server & save in MongoDB
@@ -364,7 +390,7 @@ export default function BookingDrawer({
                 customerName: verifiedName,
                 customerPhone: fullPhone,
                 customerEmail: verifiedEmail,
-                eventType: formData.event,
+                eventType: selectedPkg.key,
                 quantity: quantity,
                 amountPaid: finalPayable,
                 originalAmount: totalAmount,
@@ -375,27 +401,31 @@ export default function BookingDrawer({
             const verifyData = await verifyRes.json()
 
             if (verifyData.success && verifyData.ticket) {
-              // Trigger Meta Pixel Purchase Event
+              // Trigger Meta Pixel Purchase Event with authoritative ticket amount
               trackMetaPurchase({
-                value: finalPayable,
-                contentName: selectedPkg?.title || formData.event,
+                value: verifyData.ticket.amountPaid ?? finalPayable,
+                contentName: selectedPkg.title || selectedPkg.key,
                 ticketId: verifyData.ticket.ticketId,
-                eventKey: formData.event,
-                quantity: quantity,
+                eventKey: selectedPkg.key,
+                quantity: verifyData.ticket.quantity || quantity,
               })
               onClose()
               if (onTicketGenerated) onTicketGenerated(verifyData.ticket)
             } else {
+              if (txKey) verifiedTxRef.current.delete(txKey)
               setErrorMessage(verifyData.message || 'Payment verification failed.')
             }
           } catch (err) {
+            if (txKey) verifiedTxRef.current.delete(txKey)
             setErrorMessage('Verification server error: ' + err.message)
           } finally {
+            isSubmittingRef.current = false
             setLoading(false)
           }
         },
         modal: {
           ondismiss: function () {
+            isSubmittingRef.current = false
             setLoading(false)
           },
         },
@@ -404,11 +434,13 @@ export default function BookingDrawer({
       const rzp = new window.Razorpay(options)
       rzp.on('payment.failed', function (resp) {
         setErrorMessage(`Payment declined: ${resp.error?.description || 'Transaction failed'}`)
+        isSubmittingRef.current = false
         setLoading(false)
       })
       rzp.open()
     } catch (err) {
       setErrorMessage('Server connection error: ' + err.message)
+      isSubmittingRef.current = false
       setLoading(false)
     }
   }
@@ -464,58 +496,73 @@ export default function BookingDrawer({
               <span className="text-[11px] text-white/40 hidden sm:inline truncate">Choose festival session</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {packages.map((pkg) => {
-                const isSelected = formData.event === pkg.key
-                const color = (pkg.color || 'cyan').toLowerCase()
-                const activeBorder =
-                  color === 'pink'
-                    ? 'border-neon-pink bg-neon-pink/15 shadow-[0_0_20px_rgba(255,53,196,0.25)]'
-                    : color === 'lime'
-                      ? 'border-neon-lime bg-neon-lime/15 shadow-[0_0_20px_rgba(0,255,136,0.2)]'
-                      : 'border-neon-cyan bg-neon-cyan/15 shadow-[0_0_20px_rgba(53,234,255,0.2)]'
+            {packagesLoading && packages.length === 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {[0, 1, 2].map((idx) => (
+                  <div
+                    key={idx}
+                    className="h-28 rounded-2xl border border-white/10 bg-white/[0.03] animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : packages.length === 0 ? (
+              <div className="p-4 rounded-2xl border border-white/10 bg-white/[0.03] text-xs text-white/60 text-center">
+                No passes are currently available. Please refresh and try again.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {packages.map((pkg) => {
+                  const isSelected = formData.event === pkg.key
+                  const color = (pkg.color || 'cyan').toLowerCase()
+                  const activeBorder =
+                    color === 'pink'
+                      ? 'border-neon-pink bg-neon-pink/15 shadow-[0_0_20px_rgba(255,53,196,0.25)]'
+                      : color === 'lime'
+                        ? 'border-neon-lime bg-neon-lime/15 shadow-[0_0_20px_rgba(0,255,136,0.2)]'
+                        : 'border-neon-cyan bg-neon-cyan/15 shadow-[0_0_20px_rgba(53,234,255,0.2)]'
 
-                return (
-                  <button
-                    key={pkg.key}
-                    type="button"
-                    disabled={pkg.soldOut}
-                    onClick={() => setFormData({ ...formData, event: pkg.key })}
-                    className={`relative p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${isSelected
-                        ? activeBorder
-                        : 'border-white/10 bg-white/[0.03] hover:border-white/25 hover:bg-white/[0.06]'
-                      } ${pkg.soldOut ? 'opacity-40 cursor-not-allowed' : ''}`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-1 mb-1">
-                        {pkg.badge ? (
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-white/60 truncate">
-                            {pkg.badge}
-                          </span>
-                        ) : (
-                          <span />
-                        )}
-                        {isSelected && (
-                          <div className="w-4 h-4 rounded-full bg-white text-black grid place-items-center shrink-0">
-                            <Check size={10} strokeWidth={3} />
-                          </div>
-                        )}
+                  return (
+                    <button
+                      key={pkg.key}
+                      type="button"
+                      disabled={pkg.soldOut}
+                      onClick={() => setFormData({ ...formData, event: pkg.key })}
+                      className={`relative p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${isSelected
+                          ? activeBorder
+                          : 'border-white/10 bg-white/[0.03] hover:border-white/25 hover:bg-white/[0.06]'
+                        } ${pkg.soldOut ? 'opacity-40 cursor-not-allowed' : ''}`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          {pkg.badge ? (
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-white/60 truncate">
+                              {pkg.badge}
+                            </span>
+                          ) : (
+                            <span />
+                          )}
+                          {isSelected && (
+                            <div className="w-4 h-4 rounded-full bg-white text-black grid place-items-center shrink-0">
+                              <Check size={10} strokeWidth={3} />
+                            </div>
+                          )}
+                        </div>
+                        <h4 className="font-bold font-space text-sm text-white leading-tight">
+                          {pkg.title}
+                        </h4>
                       </div>
-                      <h4 className="font-bold font-space text-sm text-white leading-tight">
-                        {pkg.title}
-                      </h4>
-                    </div>
 
-                    <div className="mt-3 pt-2 border-t border-white/10 flex items-baseline justify-between">
-                      <span className="text-xs text-white/50">Price</span>
-                      <span className="font-bold font-space text-base text-emerald-400">
-                        ₹{Number(pkg.price).toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
+                      <div className="mt-3 pt-2 border-t border-white/10 flex items-baseline justify-between">
+                        <span className="text-xs text-white/50">Price</span>
+                        <span className="font-bold font-space text-base text-emerald-400">
+                          ₹{Number(pkg.price).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
 
           {/* Section 2: Quantity & Live Price Summary */}
@@ -525,7 +572,7 @@ export default function BookingDrawer({
                 Pass Summary
               </span>
               <h4 className="font-bold text-white text-base">
-                {selectedPkg.title}
+                {selectedPkg ? selectedPkg.title : packagesLoading ? 'Loading pass...' : 'Pass unavailable'}
               </h4>
               <p className="text-xs text-white/50 font-mono mt-0.5">
                 ₹{pricePerTicket.toLocaleString('en-IN')} × {quantity} {quantity === 1 ? 'ticket' : 'tickets'}
@@ -566,7 +613,7 @@ export default function BookingDrawer({
 
               {/* Total Amount */}
               <div className="text-right">
-                <span className="text-[10px] text-white/40 uppercase block">Total Payable</span>
+                <span className="text-[10px] text-white/40 uppercase block">Pass Subtotal</span>
                 <span className="text-2xl font-bold font-space text-emerald-400">
                   ₹{totalAmount.toLocaleString('en-IN')}
                 </span>
@@ -767,7 +814,7 @@ export default function BookingDrawer({
                   {(() => {
                     const relevant = publicCoupons.find((c) => {
                       const allowed = c.applicableEvents || ['all']
-                      const current = (formData.event || 'adult').toLowerCase()
+                      const current = (resolvedEventKey || '').toLowerCase()
                       return allowed.includes('all') || allowed.includes(current)
                     })
                     if (!relevant) return null
@@ -856,11 +903,15 @@ export default function BookingDrawer({
           <div className="pt-2 space-y-2">
             <button
               type="submit"
-              disabled={loading || selectedPkg.soldOut}
+              disabled={loading || !selectedPkg || selectedPkg.soldOut}
               className="w-full h-13 sm:h-14 rounded-2xl bg-[#0c83eb] hover:bg-[#0a74d4] text-white font-extrabold text-sm uppercase tracking-wider active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 px-4 shadow-[0_4px_16px_rgba(12,131,235,0.25)]"
             >
               {loading ? (
                 'Securing Payment...'
+              ) : packagesLoading && !selectedPkg ? (
+                'Loading Passes...'
+              ) : !selectedPkg ? (
+                'Passes Unavailable'
               ) : selectedPkg.soldOut ? (
                 'This Pass Tier is Sold Out'
               ) : (

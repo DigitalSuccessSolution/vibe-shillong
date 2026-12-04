@@ -4,11 +4,16 @@ import dns from 'dns'
 // Fix Windows DNS SRV lookup for MongoDB Atlas
 dns.setServers(['8.8.8.8', '8.8.4.4'])
 
+/**
+ * Pure database connector. Schema migrations and index syncs are executed
+ * separately via `npm run migrate` (server/scripts/migrateDatabase.js).
+ */
 export const connectDB = async () => {
   try {
-    const mongoUri =
-      process.env.MONGO_URI ||
-      'mongodb://127.0.0.1:27017/neon_event_db'
+    const mongoUri = process.env.MONGO_URI
+    if (!mongoUri || !mongoUri.trim()) {
+      throw new Error('MONGO_URI environment variable is required and not configured.')
+    }
 
     console.log('[MongoDB]: Connecting to database cluster...')
     const conn = await mongoose.connect(mongoUri, {
@@ -19,5 +24,6 @@ export const connectDB = async () => {
     console.log(`[MongoDB Connected]: ${conn.connection.host}/${conn.connection.name}`)
   } catch (error) {
     console.error(`[MongoDB Connection Error]: ${error.message}`)
+    process.exit(1)
   }
 }
